@@ -8,6 +8,7 @@ import { GoogleGenAI } from '@google/genai';
 import { getApps, getApp, initializeApp as initializeAdminApp } from 'firebase-admin/app';
 import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import { z } from 'zod';
+import nodemailer from 'nodemailer';
 import { createServer as createViteServer } from 'vite';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -799,10 +800,32 @@ function inspectFromAddress(fromRaw: string | undefined): {
   };
 }
 
+function extractEmailParts(raw: string | undefined, fallbackName = 'POSTPOSTEN'): { name: string; email: string } | null {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return null;
+  const angleMatch = trimmed.match(/^(.*?)<([^>]+)>$/);
+  if (angleMatch) {
+    const email = angleMatch[2].trim();
+    const name = angleMatch[1].trim().replace(/^["']|["']$/g, '') || fallbackName;
+    return email.includes('@') ? { name, email } : null;
+  }
+  return trimmed.includes('@') ? { name: fallbackName, email: trimmed } : null;
+}
+
+function getActiveEmailProvider(): 'brevo' | 'smtp' | 'resend' | null {
+  if (process.env.BREVO_API_KEY?.trim()) return 'brevo';
+  if (process.env.SMTP_USER?.trim() && process.env.SMTP_PASS?.trim()) return 'smtp';
+  if (process.env.RESEND_API_KEY?.trim()) return 'resend';
+  return null;
+}
+
 app.get('/api/email/status', (_req: Request, res: Response) => {
-  const fromInfo = inspectFromAddress(process.env.EMAIL_FROM);
+  const provider = getActiveEmailProvider();
+  const fromSource = provider === 'smtp' ? process.env.EMAIL_FROM || process.env.SMTP_USER : process.env.EMAIL_FROM;
+  const fromInfo = inspectFromAddress(fromSource);
   res.json({
-    configured: Boolean(process.env.RESEND_API_KEY?.trim()),
+    configured: Boolean(provider),
+    provider,
     ...fromInfo,
   });
 });
@@ -850,8 +873,8 @@ app.post('/api/parcels/notify-recipient', requireGoogleUser, async (req: AuthedR
     subject
   )}&body=${encodeURIComponent(textBody)}`;
 
-  const resendApiKey = process.env.RESEND_API_KEY?.trim();
-  if (!resendApiKey) {
+  const provider = getActiveEmailProvider();
+  if (!provider) {
     res.json({
       ok: true,
       sent: false,
@@ -860,7 +883,7 @@ app.post('/api/parcels/notify-recipient', requireGoogleUser, async (req: AuthedR
       subject,
       mailtoUrl,
       message:
-        'Automatiskt mejlutskick kräver RESEND_API_KEY i serverinställningarna (Secrets). Du kan skicka eller kopiera spårningslänken direkt nedan.',
+        'Automatiskt mejlutskick saknar BREVO_API_KEY, SMTP_USER/SMTP_PASS eller RESEND_API_KEY i serverinställningarna. Du kan skicka eller kopiera spårningslänken direkt nedan.',
     });
     return;
   }
@@ -920,6 +943,163 @@ app.post('/api/parcels/notify-recipient', requireGoogleUser, async (req: AuthedR
   </body>
 </html>`;
 
+  // Provider 1: Brevo HTTPS REST API (works on Render Free Tier port 443, sends to ANY Gmail/Outlook with single verified sender!)
+  if (provider === 'brevo') {
+    const brevoKey = process.env.BREVO_API_KEY!.trim();
+    const sender = extractEmailParts(process.env.EMAIL_FROM || process.env.SMTP_USER, 'POSTPOSTEN');
+    if (!sender) {
+      res.json({
+        ok: true,
+        sent: false,
+        configured: true,
+        provider: 'brevo',
+        trackingUrl,
+        subject,
+        mailtoUrl,
+        message: 'EMAIL_FROM saknas. Lägg in din verifierade Brevo-avsändaradress i EMAIL_FROM.',
+      });
+      return;
+    }
+    try {
+      const brevoResp = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          accept: 'application/json',
+          'api-key': brevoKey,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          sender: { name: sender.name, email: sender.email },
+          to: [{ email: data.recipientEmail, name: data.recipientName }],
+          subject,
+          htmlContent: htmlBody,
+          textContent: textBody,
+        }),
+      });
+      if (!brevoResp.ok) {
+        const errBody = await brevoResp.text().catch(() => '');
+        console.error('Brevo API error:', brevoResp.status, errBody.slice(0, 300));
+        let brevoMsg = '';
+        try {
+          const parsedErr = JSON.parse(errBody) as { message?: string };
+          brevoMsg = typeof parsedErr.message === 'string' ? parsedErr.message : '';
+        } catch {
+          brevoMsg = errBody.slice(0, 160);
+        }
+        let friendlyMessage = `Brevo nekade utskicket (${brevoResp.status}). Kontrollera BREVO_API_KEY och att EMAIL_FROM är verifierad i Brevo.`;
+        if (brevoResp.status === 401) {
+          friendlyMessage = 'BREVO_API_KEY verkar vara ogiltig. Kontrollera nyckeln under SMTP & API i Brevo.';
+        } else if (brevoMsg.toLowerCase().includes('sender')) {
+          friendlyMessage = 'Avsändaradressen i EMAIL_FROM är inte verifierad i Brevo. Verifiera den under Settings → Senders i Brevo.';
+        } else if (brevoMsg) {
+          friendlyMessage = `Brevo nekade utskicket (${brevoResp.status}): ${brevoMsg}`;
+        }
+        res.json({
+          ok: true,
+          sent: false,
+          configured: true,
+          provider: 'brevo',
+          statusCode: brevoResp.status,
+          trackingUrl,
+          subject,
+          mailtoUrl,
+          message: friendlyMessage,
+        });
+        return;
+      }
+      const brevoJson = (await brevoResp.json().catch(() => ({}))) as { messageId?: string };
+      res.json({
+        ok: true,
+        sent: true,
+        configured: true,
+        provider: 'brevo',
+        trackingUrl,
+        subject,
+        mailtoUrl,
+        providerId: brevoJson.messageId,
+        message: `Spårningslänken har skickats till ${data.recipientEmail}.`,
+      });
+      return;
+    } catch (err) {
+      console.error('Brevo send error:', err instanceof Error ? err.message : err);
+      res.json({
+        ok: true,
+        sent: false,
+        configured: true,
+        provider: 'brevo',
+        trackingUrl,
+        subject,
+        mailtoUrl,
+        message: 'Kunde inte nå Brevo just nu. Du kan skicka spårningslänken manuellt nedan.',
+      });
+      return;
+    }
+  }
+
+  // Provider 2: SMTP / Gmail (requires outbound port 465/587 — note: blocked on Render Free Tier)
+  if (provider === 'smtp') {
+    const smtpUser = process.env.SMTP_USER!.trim();
+    const smtpPass = process.env.SMTP_PASS!.trim().replace(/\s+/g, '');
+    const smtpHost = process.env.SMTP_HOST?.trim() || 'smtp.gmail.com';
+    const smtpPort = Number(process.env.SMTP_PORT) || 465;
+    const smtpSecure = smtpPort === 465;
+    const fromHeader = process.env.EMAIL_FROM?.trim() || `POSTPOSTEN <${smtpUser}>`;
+
+    try {
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port: smtpPort,
+        secure: smtpSecure,
+        auth: { user: smtpUser, pass: smtpPass },
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
+        socketTimeout: 15000,
+      });
+      const info = await transporter.sendMail({
+        from: fromHeader,
+        to: data.recipientEmail,
+        subject,
+        text: textBody,
+        html: htmlBody,
+      });
+      res.json({
+        ok: true,
+        sent: true,
+        configured: true,
+        provider: 'smtp',
+        trackingUrl,
+        subject,
+        mailtoUrl,
+        providerId: info.messageId,
+        message: `Spårningslänken har skickats till ${data.recipientEmail}.`,
+      });
+      return;
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      console.error('SMTP send error:', errMsg);
+      const isTimeout = /timeout|etimedout|econnrefused/i.test(errMsg);
+      const isAuth = /invalid login|535|auth/i.test(errMsg);
+      const friendlyMessage = isTimeout
+        ? 'SMTP-anslutningen blockerades (timeout). Renders gratispaket blockerar port 465/587 — använd BREVO_API_KEY (gratis via HTTPS) eller en betald Render-plan.'
+        : isAuth
+          ? 'SMTP-inloggningen misslyckades. Kontrollera SMTP_USER och att SMTP_PASS är ett 16-teckens Gmail App-lösenord.'
+          : `SMTP kunde inte skicka mejlet: ${errMsg.slice(0, 140)}`;
+      res.json({
+        ok: true,
+        sent: false,
+        configured: true,
+        provider: 'smtp',
+        trackingUrl,
+        subject,
+        mailtoUrl,
+        message: friendlyMessage,
+      });
+      return;
+    }
+  }
+
+  // Provider 3: Resend HTTPS REST API
+  const resendApiKey = process.env.RESEND_API_KEY!.trim();
   try {
     const emailResp = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -955,10 +1135,10 @@ app.post('/api/parcels/notify-recipient', requireGoogleUser, async (req: AuthedR
           'RESEND_API_KEY verkar vara ogiltig. Skapa en ny nyckel i Resend och uppdatera den i serverns miljövariabler (Secrets / Render Environment).';
       } else if (lower.includes('only send testing emails to your own email')) {
         friendlyMessage =
-          'Resend tillåter bara testmejl till din egen Resend-registrerade e-post när du använder onboarding@resend.dev. Verifiera en egen domän i Resend för att skicka till andra mottagare.';
+          'Resend tillåter bara testmejl till din egen Resend-registrerade e-post när du använder onboarding@resend.dev. Lägg in BREVO_API_KEY (gratis till alla Gmail/kunder utan egen domän) eller verifiera en egen domän i Resend.';
       } else if (lower.includes('domain is not verified') || lower.includes('not verified')) {
         friendlyMessage =
-          'Avsändardomänen i EMAIL_FROM är inte verifierad i Resend. Använd "POSTPOSTEN <onboarding@resend.dev>" för test till din egen e-post, eller verifiera din egen domän i Resend (inte gmail/outlook).';
+          'Avsändardomänen i EMAIL_FROM är inte verifierad i Resend. Lägg in BREVO_API_KEY eller verifiera en egen domän i Resend.';
       } else if (resendMessage) {
         friendlyMessage = `Resend nekade utskicket (${emailResp.status}): ${resendMessage}`;
       }
@@ -967,6 +1147,7 @@ app.post('/api/parcels/notify-recipient', requireGoogleUser, async (req: AuthedR
         ok: true,
         sent: false,
         configured: true,
+        provider: 'resend',
         statusCode: emailResp.status,
         trackingUrl,
         subject,
@@ -981,6 +1162,7 @@ app.post('/api/parcels/notify-recipient', requireGoogleUser, async (req: AuthedR
       ok: true,
       sent: true,
       configured: true,
+      provider: 'resend',
       trackingUrl,
       subject,
       mailtoUrl,
