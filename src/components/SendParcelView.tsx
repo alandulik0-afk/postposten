@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { PackagePlus, CheckCircle2, ArrowRight, AlertCircle, Truck, Zap, Store, Home, Mail, Copy, Check } from 'lucide-react';
 import { usePostposten } from '../context/PostpostenContext';
-import { SWEDISH_CITIES } from '../lib/swedenCities';
 import { PageRoute, ParcelRecord, ServiceType } from '../types/postposten';
 
 interface SendParcelViewProps {
@@ -59,7 +58,7 @@ export const SendParcelView: React.FC<SendParcelViewProps> = ({
   const [recipientName, setRecipientName] = useState('');
   const [recipientAddress, setRecipientAddress] = useState('');
   const [recipientPostalCode, setRecipientPostalCode] = useState('');
-  const [recipientCity, setRecipientCity] = useState('Göteborg');
+  const [recipientCity, setRecipientCity] = useState('');
   const [recipientEmail, setRecipientEmail] = useState('');
   const [recipientPhone, setRecipientPhone] = useState('');
 
@@ -74,7 +73,7 @@ export const SendParcelView: React.FC<SendParcelViewProps> = ({
   const [senderName, setSenderName] = useState(profile?.name || firebaseUser?.displayName || '');
   const [senderAddress, setSenderAddress] = useState('');
   const [senderPostalCode, setSenderPostalCode] = useState('');
-  const [senderCity, setSenderCity] = useState('Stockholm');
+  const [senderCity, setSenderCity] = useState('');
   const [senderEmail, setSenderEmail] = useState(profile?.email || firebaseUser?.email || '');
   const [senderPhone, setSenderPhone] = useState('');
 
@@ -92,11 +91,12 @@ export const SendParcelView: React.FC<SendParcelViewProps> = ({
   } | null>(null);
 
   const sortedActiveAgents = useMemo(() => {
+    const cityNorm = recipientCity.trim().toLowerCase();
     return publicAgents
       .filter((a) => a.status === 'Aktiv')
       .sort((a, b) => {
-        const aMatch = a.city === recipientCity ? 0 : 1;
-        const bMatch = b.city === recipientCity ? 0 : 1;
+        const aMatch = cityNorm && a.city.trim().toLowerCase() === cityNorm ? 0 : 1;
+        const bMatch = cityNorm && b.city.trim().toLowerCase() === cityNorm ? 0 : 1;
         if (aMatch !== bMatch) return aMatch - bMatch;
         return a.name.localeCompare(b.name, 'sv');
       });
@@ -109,20 +109,22 @@ export const SendParcelView: React.FC<SendParcelViewProps> = ({
       !recipientName.trim() ||
       !recipientAddress.trim() ||
       !recipientPostalCode.trim() ||
+      !recipientCity.trim() ||
       !recipientEmail.trim() ||
       !recipientPhone.trim()
     ) {
-      setError('Fyll i mottagarens namn, gatuadress, postnummer, e-post och telefonnummer.');
+      setError('Fyll i mottagarens namn, gatuadress, postnummer, ort, e-post och telefonnummer.');
       return;
     }
     if (
       !senderName.trim() ||
       !senderAddress.trim() ||
       !senderPostalCode.trim() ||
+      !senderCity.trim() ||
       !senderEmail.trim() ||
       !senderPhone.trim()
     ) {
-      setError('Fyll i avsändarens namn, gatuadress, postnummer, e-post och telefonnummer.');
+      setError('Fyll i avsändarens namn, gatuadress, postnummer, ort, e-post och telefonnummer.');
       return;
     }
     setSubmitting(true);
@@ -427,17 +429,14 @@ export const SendParcelView: React.FC<SendParcelViewProps> = ({
               </label>
               <label className="block space-y-1">
                 <span className="text-xs font-medium text-slate-600">Ort *</span>
-                <select
+                <input
+                  required
+                  type="text"
                   value={recipientCity}
                   onChange={(e) => setRecipientCity(e.target.value)}
-                  className="w-full h-11 px-3.5 rounded-lg border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#0052CC]/30 focus:border-[#0052CC]"
-                >
-                  {SWEDISH_CITIES.map((c) => (
-                    <option key={c.city} value={c.city}>
-                      {c.city}
-                    </option>
-                  ))}
-                </select>
+                  placeholder="T.ex. Göteborg"
+                  className="w-full h-11 px-3.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#0052CC]/30 focus:border-[#0052CC]"
+                />
               </label>
               <label className="block space-y-1">
                 <span className="text-xs font-medium text-slate-600">E-post *</span>
@@ -605,17 +604,14 @@ export const SendParcelView: React.FC<SendParcelViewProps> = ({
               </label>
               <label className="block space-y-1">
                 <span className="text-xs font-medium text-slate-600">Ort *</span>
-                <select
+                <input
+                  required
+                  type="text"
                   value={senderCity}
                   onChange={(e) => setSenderCity(e.target.value)}
-                  className="w-full h-11 px-3.5 rounded-lg border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#0052CC]/30 focus:border-[#0052CC]"
-                >
-                  {SWEDISH_CITIES.map((c) => (
-                    <option key={c.city} value={c.city}>
-                      {c.city}
-                    </option>
-                  ))}
-                </select>
+                  placeholder="T.ex. Stockholm"
+                  className="w-full h-11 px-3.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#0052CC]/30 focus:border-[#0052CC]"
+                />
               </label>
               <label className="block space-y-1">
                 <span className="text-xs font-medium text-slate-600">E-post *</span>

@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Store, MapPin, Clock, CheckCircle2, Send } from 'lucide-react';
 import { usePostposten } from '../context/PostpostenContext';
-import { SWEDISH_CITIES } from '../lib/swedenCities';
 import { SwedenMap } from './SwedenMap';
 
 interface AgentsViewProps {
@@ -20,7 +19,7 @@ export const AgentsView: React.FC<AgentsViewProps> = ({ onOpenAuth }) => {
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
   const [postalCode, setPostalCode] = useState('');
-  const [city, setCity] = useState('Stockholm');
+  const [city, setCity] = useState('');
   const [openingHours, setOpeningHours] = useState('Mån–Fre 09–19, Lör 10–16');
   const [spaceDescription, setSpaceDescription] = useState('');
   const [motivation, setMotivation] = useState('');
@@ -280,17 +279,14 @@ export const AgentsView: React.FC<AgentsViewProps> = ({ onOpenAuth }) => {
             </label>
             <label className="block space-y-1">
               <span className="text-xs font-medium text-slate-600">Ort *</span>
-              <select
+              <input
+                required
+                type="text"
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
-                className="w-full h-11 px-3.5 rounded-lg border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#0052CC]/30 focus:border-[#0052CC]"
-              >
-                {SWEDISH_CITIES.map((c) => (
-                  <option key={c.city} value={c.city}>
-                    {c.city}
-                  </option>
-                ))}
-              </select>
+                placeholder="T.ex. Malmö"
+                className="w-full h-11 px-3.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#0052CC]/30 focus:border-[#0052CC]"
+              />
             </label>
           </div>
 

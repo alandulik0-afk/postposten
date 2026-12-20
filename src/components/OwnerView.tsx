@@ -27,7 +27,6 @@ import {
 } from 'recharts';
 import { usePostposten } from '../context/PostpostenContext';
 import { SwedenMap } from './SwedenMap';
-import { SWEDISH_CITIES } from '../lib/swedenCities';
 import {
   AgentStatus,
   PACKAGE_STATUSES,
@@ -1092,9 +1091,7 @@ export const OwnerView: React.FC = () => {
               </select>
               <input required value={agAddr} onChange={(e) => setAgAddr(e.target.value)} placeholder="Adress *" className="h-10 px-3 rounded-lg border border-slate-300 text-sm" />
               <input value={agPostal} onChange={(e) => setAgPostal(e.target.value)} placeholder="Postnr" className="h-10 px-3 rounded-lg border border-slate-300 text-sm" />
-              <select value={agCity} onChange={(e) => setAgCity(e.target.value)} className="h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm">
-                {SWEDISH_CITIES.map((c) => <option key={c.city} value={c.city}>{c.city}</option>)}
-              </select>
+              <input required type="text" value={agCity} onChange={(e) => setAgCity(e.target.value)} placeholder="Ort *" className="h-10 px-3 rounded-lg border border-slate-300 text-sm" />
               <button type="submit" className="h-10 rounded-lg bg-[#0052CC] text-white text-sm font-semibold hover:bg-[#003E99] cursor-pointer">
                 Lägg till ombud
               </button>
@@ -1176,14 +1173,10 @@ export const OwnerView: React.FC = () => {
               className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm"
             >
               <input required value={newSenderName} onChange={(e) => setNewSenderName(e.target.value)} placeholder="Avsändare *" className="h-10 px-3 rounded-lg border border-slate-300" />
-              <select value={newSenderCity} onChange={(e) => setNewSenderCity(e.target.value)} className="h-10 px-3 rounded-lg border border-slate-300 bg-white">
-                {SWEDISH_CITIES.map((c) => <option key={c.city} value={c.city}>{c.city}</option>)}
-              </select>
+              <input required type="text" value={newSenderCity} onChange={(e) => setNewSenderCity(e.target.value)} placeholder="Avsändarort *" className="h-10 px-3 rounded-lg border border-slate-300" />
               <input required value={newSenderAddress} onChange={(e) => setNewSenderAddress(e.target.value)} placeholder="Upphämtningsadress *" className="h-10 px-3 rounded-lg border border-slate-300 sm:col-span-2" />
               <input required value={newRecName} onChange={(e) => setNewRecName(e.target.value)} placeholder="Mottagare *" className="h-10 px-3 rounded-lg border border-slate-300" />
-              <select value={newRecCity} onChange={(e) => setNewRecCity(e.target.value)} className="h-10 px-3 rounded-lg border border-slate-300 bg-white">
-                {SWEDISH_CITIES.map((c) => <option key={c.city} value={c.city}>{c.city}</option>)}
-              </select>
+              <input required type="text" value={newRecCity} onChange={(e) => setNewRecCity(e.target.value)} placeholder="Mottagarort *" className="h-10 px-3 rounded-lg border border-slate-300" />
               <input required value={newRecAddress} onChange={(e) => setNewRecAddress(e.target.value)} placeholder="Leveransadress *" className="h-10 px-3 rounded-lg border border-slate-300 sm:col-span-2" />
               <input type="number" step="0.1" value={newWeight} onChange={(e) => setNewWeight(e.target.value)} placeholder="Vikt kg" className="h-10 px-3 rounded-lg border border-slate-300" />
               <select value={newService} onChange={(e) => setNewService(e.target.value as ServiceType)} className="h-10 px-3 rounded-lg border border-slate-300 bg-white">
