@@ -375,6 +375,25 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    function isValidAccountCode(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'salt', 'hash', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'salt', 'hash', 'updatedAt'])
+        && data.uid is string && data.uid == userId && data.uid.size() <= 128
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 180
+        && data.salt is string && data.salt.matches('^[0-9a-f]{32}$')
+        && data.hash is string && data.hash.matches('^[0-9a-f]{128}$')
+        && data.updatedAt is string && data.updatedAt.size() <= 40;
+    }
+
+    // Personal account login code hashes (salted scrypt only — strictly owner-only, never plaintext)
+    match /accountCodes/{userId} {
+      allow get: if isValidId(userId) && isVerified() && isOwnerUid(userId);
+      allow list: if false;
+      allow create, update: if isValidId(userId) && isVerified() && isOwnerUid(userId)
+        && isValidAccountCode(incoming(), userId);
+      allow delete: if false;
+    }
+
     // Connection check document (read-only ping)
     match /test/{docId} {
       allow get: if docId == 'connection';

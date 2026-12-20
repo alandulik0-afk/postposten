@@ -14,12 +14,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, onNavigate 
     firebaseUser,
     needsCodeSetup,
     hasAccountCode,
+    accountCodeChecked,
     accountSessionToken,
     codeVerifiedEmail,
     googleAuthError,
     clearGoogleAuthError,
     signInGoogle,
     signInGoogleRedirect,
+    refreshAccountCodeStatus,
     setupAccountCode,
     verifyAccountCode,
     logoutAll,
@@ -226,6 +228,33 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, onNavigate 
                 Byt Google-konto
               </button>
             </form>
+          )}
+
+          {/* Case B2: Signed in with Google, status check still loading or server temporarily unreachable */}
+          {!needsCodeSetup && firebaseUser && hasAccountCode === null && !accountSessionToken && (
+            <div className="space-y-4">
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs text-slate-700 leading-relaxed">
+                {accountCodeChecked
+                  ? 'Kunde inte kontrollera om ditt konto redan har en personlig kod just nu. Försök igen om ett ögonblick — du behöver inte skapa någon ny kod.'
+                  : 'Kontrollerar ditt konto och din sparade kod...'}
+              </div>
+              {accountCodeChecked && (
+                <button
+                  type="button"
+                  onClick={() => refreshAccountCodeStatus(firebaseUser)}
+                  className="w-full h-11 rounded-xl bg-[#0052CC] text-white text-sm font-semibold hover:bg-[#003E99] cursor-pointer"
+                >
+                  Försök igen
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={logoutAll}
+                className="w-full text-xs text-slate-500 hover:text-[#DC2626] cursor-pointer"
+              >
+                Logga ut / byt Google-konto
+              </button>
+            </div>
           )}
 
           {/* Case C: Code verified in fresh browser -> 1-click Google confirmation for Firestore access */}

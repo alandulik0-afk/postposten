@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   User,
   getRedirectResult,
@@ -207,6 +207,7 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [accountSessionToken, setAccountSessionToken] = useState<string | null>(null);
   const [codeVerifiedEmail, setCodeVerifiedEmail] = useState<string | null>(null);
   const [codeVerifiedName, setCodeVerifiedName] = useState<string | null>(null);
+  const cachedCodeRecordRef = useRef<{ salt: string; hash: string; updatedAt?: string } | null>(null);
 
   // Owner PIN state
   const [ownerPinToken, setOwnerPinToken] = useState<string | null>(null);
@@ -265,14 +266,68 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }
   }, []);
 
+  const saveCodeRecordToCloud = useCallback(
+    async (user: User, record: { salt: string; hash: string; updatedAt?: string }) => {
+      if (!user.emailVerified || !user.email) return;
+      const updatedAt = record.updatedAt || new Date().toISOString();
+      try {
+        await setDoc(doc(db, 'accountCodes', user.uid), {
+          uid: user.uid,
+          email: user.email.toLowerCase(),
+          salt: record.salt,
+          hash: record.hash,
+          updatedAt,
+        });
+        cachedCodeRecordRef.current = { salt: record.salt, hash: record.hash, updatedAt };
+      } catch {
+        // Keep in-memory ref so verification still succeeds this session
+        cachedCodeRecordRef.current = { salt: record.salt, hash: record.hash, updatedAt };
+      }
+    },
+    []
+  );
+
+  const readCodeRecordFromCloud = useCallback(
+    async (user: User): Promise<{ salt: string; hash: string; updatedAt?: string } | null> => {
+      try {
+        const snap = await getDoc(doc(db, 'accountCodes', user.uid));
+        if (!snap.exists()) return null;
+        const data = snap.data() as { salt?: unknown; hash?: unknown; updatedAt?: unknown };
+        if (typeof data.salt === 'string' && typeof data.hash === 'string') {
+          const rec = {
+            salt: data.salt,
+            hash: data.hash,
+            updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : undefined,
+          };
+          cachedCodeRecordRef.current = rec;
+          return rec;
+        }
+        return null;
+      } catch {
+        return null;
+      }
+    },
+    []
+  );
+
   const refreshAccountCodeStatus = useCallback(async (targetUser?: User | null) => {
     const user = targetUser ?? auth.currentUser;
     if (!user) {
+      cachedCodeRecordRef.current = null;
       setHasAccountCode(null);
       setAccountCodeChecked(true);
       return;
     }
     try {
+      // 1. Check permanent Firestore storage first so codes survive every Render restart/deploy
+      const cloudRecord = await readCodeRecordFromCloud(user);
+      if (cloudRecord) {
+        setHasAccountCode(true);
+        setAccountCodeChecked(true);
+        return;
+      }
+
+      // 2. Fallback to server check (for accounts created before Firestore code sync)
       const idToken = await user.getIdToken();
       const res = await fetch('/api/account/code-status', {
         headers: { Authorization: `Bearer ${idToken}` },
@@ -281,14 +336,15 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         const data = await res.json();
         setHasAccountCode(Boolean(data.hasCode));
       } else {
-        setHasAccountCode(false);
+        // Never force code recreation on transient HTTP/auth errors
+        setHasAccountCode(null);
       }
     } catch {
       setHasAccountCode(null);
     } finally {
       setAccountCodeChecked(true);
     }
-  }, []);
+  }, [readCodeRecordFromCloud]);
 
   useEffect(() => {
     testFirestoreConnection();
@@ -352,6 +408,7 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         }
         await refreshAccountCodeStatus(user);
       } else {
+        cachedCodeRecordRef.current = null;
         setProfile(null);
         setHasAccountCode(null);
         setAccountCodeChecked(true);
@@ -582,6 +639,16 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       const user = auth.currentUser;
       if (!user) return { ok: false, error: 'Logga in med Google först.' };
       try {
+        // Safeguard: never overwrite an existing permanent code in Firestore
+        const existingCloud = cachedCodeRecordRef.current || (await readCodeRecordFromCloud(user));
+        if (existingCloud) {
+          setHasAccountCode(true);
+          return {
+            ok: false,
+            error: 'Ditt konto har redan en personlig kod. Logga in med din befintliga kod.',
+          };
+        }
+
         const idToken = await user.getIdToken();
         const res = await fetch('/api/account/setup-code', {
           method: 'POST',
@@ -593,17 +660,20 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) return { ok: false, error: data.error || 'Kunde inte spara koden.' };
+        if (data.codeRecord?.salt && data.codeRecord?.hash) {
+          await saveCodeRecordToCloud(user, data.codeRecord);
+        }
         setHasAccountCode(true);
         setAccountSessionToken(data.accountSessionToken);
         setCodeVerifiedEmail(data.email || user.email || null);
         setCodeVerifiedName(data.name || user.displayName || null);
-        showToast('Ditt konto och din personliga kod är nu klara!');
+        showToast('Ditt konto och din personliga kod är nu permanent sparade!');
         return { ok: true };
       } catch {
         return { ok: false, error: 'Kunde inte kontakta servern.' };
       }
     },
-    [showToast]
+    [readCodeRecordFromCloud, saveCodeRecordToCloud, showToast]
   );
 
   // Verify personal account code (for returning login with code)
@@ -612,14 +682,22 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       try {
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
         const user = auth.currentUser;
+        let storedRecord = cachedCodeRecordRef.current;
         if (user) {
           const idToken = await user.getIdToken();
           headers.Authorization = `Bearer ${idToken}`;
+          if (!storedRecord) {
+            storedRecord = await readCodeRecordFromCloud(user);
+          }
         }
         const res = await fetch('/api/account/verify-code', {
           method: 'POST',
           headers,
-          body: JSON.stringify({ code, ...(email?.trim() ? { email: email.trim() } : {}) }),
+          body: JSON.stringify({
+            code,
+            ...(email?.trim() ? { email: email.trim() } : {}),
+            ...(user && storedRecord ? { storedRecord } : {}),
+          }),
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
@@ -628,6 +706,10 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             error: data.error || 'Fel kod.',
             needsSetup: Boolean(data.needsSetup),
           };
+        }
+        // Persist/migrate existing hash into Firestore so future Render restarts never lose it
+        if (user && data.codeRecord?.salt && data.codeRecord?.hash) {
+          await saveCodeRecordToCloud(user, data.codeRecord);
         }
         setAccountSessionToken(data.accountSessionToken);
         setCodeVerifiedEmail(data.email || null);
@@ -643,7 +725,7 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         return { ok: false, error: 'Kunde inte kontakta servern.' };
       }
     },
-    [showToast]
+    [readCodeRecordFromCloud, saveCodeRecordToCloud, showToast]
   );
 
   const changeAccountCode = useCallback(
@@ -652,23 +734,31 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       if (!user) return { ok: false, error: 'Logga in med Google först.' };
       try {
         const idToken = await user.getIdToken();
+        const storedRecord = cachedCodeRecordRef.current || (await readCodeRecordFromCloud(user));
         const res = await fetch('/api/account/change-code', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${idToken}`,
           },
-          body: JSON.stringify({ currentCode, newCode }),
+          body: JSON.stringify({
+            currentCode,
+            newCode,
+            ...(storedRecord ? { storedRecord } : {}),
+          }),
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) return { ok: false, error: data.error || 'Kunde inte ändra koden.' };
+        if (data.codeRecord?.salt && data.codeRecord?.hash) {
+          await saveCodeRecordToCloud(user, data.codeRecord);
+        }
         showToast('Din personliga kod har uppdaterats.');
         return { ok: true };
       } catch {
         return { ok: false, error: 'Kunde inte kontakta servern.' };
       }
     },
-    [showToast]
+    [readCodeRecordFromCloud, saveCodeRecordToCloud, showToast]
   );
 
   const lockAccount = useCallback(() => {
@@ -697,6 +787,7 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         headers: { 'x-owner-session': ownerPinToken },
       }).catch(() => {});
     }
+    cachedCodeRecordRef.current = null;
     setAccountSessionToken(null);
     setCodeVerifiedEmail(null);
     setCodeVerifiedName(null);

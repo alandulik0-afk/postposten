@@ -440,6 +440,12 @@ function createAccountSession(uid: string, email: string, name: string): { token
   return { token, expiresAt };
 }
 
+const storedCodeRecordSchema = z.object({
+  salt: z.string().regex(/^[0-9a-f]{32}$/),
+  hash: z.string().regex(/^[0-9a-f]{128}$/),
+  updatedAt: z.string().max(40).optional(),
+});
+
 const accountCodeSetupSchema = z.object({
   code: z.string().trim().min(4, 'Koden måste vara minst 4 tecken.').max(12, 'Koden får vara högst 12 tecken.'),
 });
@@ -447,11 +453,13 @@ const accountCodeSetupSchema = z.object({
 const accountCodeVerifySchema = z.object({
   email: z.string().trim().email('Ange en giltig e-postadress.').optional(),
   code: z.string().trim().min(4, 'Ange din kod (minst 4 tecken).').max(12, 'Ogiltig kod.'),
+  storedRecord: storedCodeRecordSchema.optional(),
 });
 
 const accountCodeChangeSchema = z.object({
   currentCode: z.string().trim().min(1),
   newCode: z.string().trim().min(4, 'Nya koden måste vara minst 4 tecken.').max(12, 'Nya koden får vara högst 12 tecken.'),
+  storedRecord: storedCodeRecordSchema.optional(),
 });
 
 // Check whether the signed-in Google user has already created a personal account code
@@ -499,6 +507,7 @@ app.post('/api/account/setup-code', requireGoogleUser, (req: AuthedRequest, res:
     uid: user.uid,
     email: user.email.toLowerCase(),
     name,
+    codeRecord: { salt, hash, updatedAt: nowIso },
     message: 'Din personliga kod har sparats säkert.',
   });
 });
@@ -513,6 +522,8 @@ app.post('/api/account/verify-code', async (req: AuthedRequest, res: Response) =
 
   let targetUid: string | null = null;
   let targetEmail: string | null = parsed.data.email ? parsed.data.email.toLowerCase() : null;
+  let targetName: string | undefined;
+  let verifiedByGoogle = false;
 
   const authHeader = req.headers.authorization;
   if (authHeader && authHeader.startsWith('Bearer ') && adminApp) {
@@ -521,6 +532,8 @@ app.post('/api/account/verify-code', async (req: AuthedRequest, res: Response) =
       if (decoded.uid && decoded.email && decoded.email_verified === true) {
         targetUid = decoded.uid;
         targetEmail = decoded.email.toLowerCase();
+        targetName = typeof decoded.name === 'string' ? decoded.name : undefined;
+        verifiedByGoogle = true;
       }
     } catch {
       // Ignore invalid optional token if email provided
@@ -542,14 +555,47 @@ app.post('/api/account/verify-code', async (req: AuthedRequest, res: Response) =
   }
 
   const all = readAccountCodes();
-  const record = targetUid
+  let record: StoredAccountCode | undefined = targetUid
     ? all[targetUid]
     : Object.values(all).find((r) => r.email.toLowerCase() === targetEmail);
+
+  // If server disk was wiped (e.g., Render restart), re-hydrate strictly from verified Google user's Firestore hash
+  let hydratedFromCloud = false;
+  if (!record && verifiedByGoogle && targetUid && targetEmail && parsed.data.storedRecord) {
+    const nowIso = new Date().toISOString();
+    record = {
+      uid: targetUid,
+      email: targetEmail,
+      name: targetName || targetEmail.split('@')[0] || 'POSTPOSTEN-användare',
+      salt: parsed.data.storedRecord.salt,
+      hash: parsed.data.storedRecord.hash,
+      createdAt: parsed.data.storedRecord.updatedAt || nowIso,
+      updatedAt: parsed.data.storedRecord.updatedAt || nowIso,
+    };
+    hydratedFromCloud = true;
+  } else if (
+    record &&
+    verifiedByGoogle &&
+    targetUid &&
+    parsed.data.storedRecord &&
+    parsed.data.storedRecord.updatedAt &&
+    parsed.data.storedRecord.updatedAt > record.updatedAt
+  ) {
+    record = {
+      ...record,
+      salt: parsed.data.storedRecord.salt,
+      hash: parsed.data.storedRecord.hash,
+      updatedAt: parsed.data.storedRecord.updatedAt,
+    };
+    hydratedFromCloud = true;
+  }
 
   if (!record) {
     recordFailedAttempt(limitKey);
     res.status(401).json({
-      error: 'Ingen kod hittades för det kontot. Skapa konto med Google och välj din kod först.',
+      error: targetUid
+        ? 'Ingen kod hittades för det kontot. Skapa konto med Google och välj din kod först.'
+        : 'Kunde inte hitta koden just nu. Bekräfta gärna med Google en gång för att hämta ditt konto från molnet.',
       needsSetup: Boolean(targetUid),
     });
     return;
@@ -563,6 +609,11 @@ app.post('/api/account/verify-code', async (req: AuthedRequest, res: Response) =
   }
 
   clearAttempts(limitKey);
+  if (hydratedFromCloud) {
+    all[record.uid] = record;
+    writeAccountCodes(all);
+  }
+
   const sess = createAccountSession(record.uid, record.email, record.name);
   res.json({
     ok: true,
@@ -571,6 +622,9 @@ app.post('/api/account/verify-code', async (req: AuthedRequest, res: Response) =
     uid: record.uid,
     email: record.email,
     name: record.name,
+    ...(verifiedByGoogle && targetUid === record.uid
+      ? { codeRecord: { salt: record.salt, hash: record.hash, updatedAt: record.updatedAt } }
+      : {}),
   });
 });
 
@@ -583,7 +637,19 @@ app.post('/api/account/change-code', requireGoogleUser, (req: AuthedRequest, res
     return;
   }
   const all = readAccountCodes();
-  const rec = all[user.uid];
+  const nowIso = new Date().toISOString();
+  let rec = all[user.uid];
+  if (!rec && parsed.data.storedRecord) {
+    rec = {
+      uid: user.uid,
+      email: user.email.toLowerCase(),
+      name: user.name || user.email.split('@')[0] || 'POSTPOSTEN-användare',
+      salt: parsed.data.storedRecord.salt,
+      hash: parsed.data.storedRecord.hash,
+      createdAt: parsed.data.storedRecord.updatedAt || nowIso,
+      updatedAt: parsed.data.storedRecord.updatedAt || nowIso,
+    };
+  }
   if (!rec || !verifyScryptHash(parsed.data.currentCode, rec.salt, rec.hash)) {
     res.status(401).json({ error: 'Nuvarande kod stämmer inte.' });
     return;
@@ -593,10 +659,14 @@ app.post('/api/account/change-code', requireGoogleUser, (req: AuthedRequest, res
     ...rec,
     salt,
     hash,
-    updatedAt: new Date().toISOString(),
+    updatedAt: nowIso,
   };
   writeAccountCodes(all);
-  res.json({ ok: true, message: 'Din personliga kod har uppdaterats.' });
+  res.json({
+    ok: true,
+    codeRecord: { salt, hash, updatedAt: nowIso },
+    message: 'Din personliga kod har uppdaterats.',
+  });
 });
 
 app.post('/api/account/logout', (req: Request, res: Response) => {
@@ -667,10 +737,48 @@ function resolveAppBaseUrl(req: Request): string {
   return `http://localhost:${PORT}`;
 }
 
+function inspectFromAddress(fromRaw: string | undefined): {
+  hasFrom: boolean;
+  isSandbox: boolean;
+  isConsumerDomain: boolean;
+  domain: string | null;
+} {
+  const trimmed = (fromRaw || '').trim();
+  if (!trimmed) {
+    return { hasFrom: false, isSandbox: true, isConsumerDomain: false, domain: 'resend.dev' };
+  }
+  const match = trimmed.match(/<([^>]+)>/) || trimmed.match(/([^\s<>]+@[^\s<>]+)/);
+  const addr = (match ? match[1] : trimmed).trim().toLowerCase();
+  const atIdx = addr.lastIndexOf('@');
+  if (atIdx === -1) {
+    return { hasFrom: true, isSandbox: false, isConsumerDomain: false, domain: null };
+  }
+  const domain = addr.slice(atIdx + 1);
+  const consumerDomains = new Set([
+    'gmail.com',
+    'googlemail.com',
+    'outlook.com',
+    'hotmail.com',
+    'live.com',
+    'live.se',
+    'hotmail.se',
+    'icloud.com',
+    'yahoo.com',
+    'telia.com',
+  ]);
+  return {
+    hasFrom: true,
+    isSandbox: domain === 'resend.dev',
+    isConsumerDomain: consumerDomains.has(domain),
+    domain,
+  };
+}
+
 app.get('/api/email/status', (_req: Request, res: Response) => {
+  const fromInfo = inspectFromAddress(process.env.EMAIL_FROM);
   res.json({
     configured: Boolean(process.env.RESEND_API_KEY?.trim()),
-    hasFrom: Boolean(process.env.EMAIL_FROM?.trim()),
+    ...fromInfo,
   });
 });
 
@@ -732,7 +840,15 @@ app.post('/api/parcels/notify-recipient', requireGoogleUser, async (req: AuthedR
     return;
   }
 
-  const fromAddress = process.env.EMAIL_FROM?.trim() || 'POSTPOSTEN <onboarding@resend.dev>';
+  const rawFrom = process.env.EMAIL_FROM?.trim();
+  const fromInfo = inspectFromAddress(rawFrom);
+  const fromAddress =
+    !rawFrom || fromInfo.isConsumerDomain
+      ? 'POSTPOSTEN <onboarding@resend.dev>'
+      : rawFrom;
+  const replyToMatch = rawFrom?.match(/<([^>]+)>/) || rawFrom?.match(/([^\s<>]+@[^\s<>]+)/);
+  const replyToAddress =
+    fromInfo.isConsumerDomain && replyToMatch ? replyToMatch[1].trim() : undefined;
 
   const htmlBody = `<!doctype html>
 <html lang="sv">
@@ -788,6 +904,7 @@ app.post('/api/parcels/notify-recipient', requireGoogleUser, async (req: AuthedR
       },
       body: JSON.stringify({
         from: fromAddress,
+        ...(replyToAddress ? { reply_to: replyToAddress } : {}),
         to: [data.recipientEmail],
         subject,
         html: htmlBody,
@@ -798,15 +915,38 @@ app.post('/api/parcels/notify-recipient', requireGoogleUser, async (req: AuthedR
     if (!emailResp.ok) {
       const errBody = await emailResp.text().catch(() => '');
       console.error('Resend API error:', emailResp.status, errBody.slice(0, 300));
+      let resendMessage = '';
+      try {
+        const parsedErr = JSON.parse(errBody) as { message?: string };
+        resendMessage = typeof parsedErr.message === 'string' ? parsedErr.message : '';
+      } catch {
+        resendMessage = errBody.slice(0, 160);
+      }
+
+      let friendlyMessage = `Mejlservern svarade med fel ${emailResp.status}. Kontrollera RESEND_API_KEY och EMAIL_FROM.`;
+      const lower = resendMessage.toLowerCase();
+      if (emailResp.status === 401 || lower.includes('api key is invalid')) {
+        friendlyMessage =
+          'RESEND_API_KEY verkar vara ogiltig. Skapa en ny nyckel i Resend och uppdatera den i serverns miljövariabler (Secrets / Render Environment).';
+      } else if (lower.includes('only send testing emails to your own email')) {
+        friendlyMessage =
+          'Resend tillåter bara testmejl till din egen Resend-registrerade e-post när du använder onboarding@resend.dev. Verifiera en egen domän i Resend för att skicka till andra mottagare.';
+      } else if (lower.includes('domain is not verified') || lower.includes('not verified')) {
+        friendlyMessage =
+          'Avsändardomänen i EMAIL_FROM är inte verifierad i Resend. Använd "POSTPOSTEN <onboarding@resend.dev>" för test till din egen e-post, eller verifiera din egen domän i Resend (inte gmail/outlook).';
+      } else if (resendMessage) {
+        friendlyMessage = `Resend nekade utskicket (${emailResp.status}): ${resendMessage}`;
+      }
+
       res.json({
         ok: true,
         sent: false,
         configured: true,
+        statusCode: emailResp.status,
         trackingUrl,
         subject,
         mailtoUrl,
-        message:
-          'Mejlservern kunde inte leverera mejlet just nu (kontrollera RESEND_API_KEY och verifierad EMAIL_FROM). Du kan skicka spårningslänken manuellt nedan.',
+        message: friendlyMessage,
       });
       return;
     }
