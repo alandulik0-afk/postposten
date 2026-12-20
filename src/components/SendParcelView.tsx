@@ -1,12 +1,15 @@
-import React, { useMemo, useState } from 'react';
-import { PackagePlus, CheckCircle2, ArrowRight, AlertCircle, Truck, Zap, Store, Home, Mail, Copy, Check } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { PackagePlus, CheckCircle2, ArrowRight, AlertCircle, Truck, Zap, Store, Home, Mail, Copy, Check, Printer, RotateCcw } from 'lucide-react';
 import { usePostposten } from '../context/PostpostenContext';
 import { PageRoute, ParcelRecord, ServiceType } from '../types/postposten';
+import { ShippingLabelModal } from './ShippingLabelModal';
 
 interface SendParcelViewProps {
   onNavigate: (r: PageRoute) => void;
   onTrackSubmit: (trackingNumber: string) => void;
   onOpenAuth: () => void;
+  returnSource?: ParcelRecord | null;
+  onClearReturn?: () => void;
 }
 
 const DELIVERY_OPTIONS: {
@@ -50,6 +53,8 @@ export const SendParcelView: React.FC<SendParcelViewProps> = ({
   onNavigate,
   onTrackSubmit,
   onOpenAuth,
+  returnSource,
+  onClearReturn,
 }) => {
   const { firebaseUser, accountUnlocked, profile, publicAgents, createParcel } = usePostposten();
   const isReady = Boolean(firebaseUser && accountUnlocked);
@@ -80,6 +85,9 @@ export const SendParcelView: React.FC<SendParcelViewProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<ParcelRecord | null>(null);
+  const [labelParcel, setLabelParcel] = useState<ParcelRecord | null>(null);
+  const [isReturnMode, setIsReturnMode] = useState(false);
+  const [returnRefNumber, setReturnRefNumber] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [emailStatus, setEmailStatus] = useState<{
     loading: boolean;
@@ -89,6 +97,41 @@ export const SendParcelView: React.FC<SendParcelViewProps> = ({
     mailtoUrl?: string;
     message: string;
   } | null>(null);
+
+  const applyReturnFromParcel = (pkg: ParcelRecord) => {
+    setCreated(null);
+    setEmailStatus(null);
+    setCopiedLink(false);
+    setError(null);
+    // Swap: original sender/company becomes the new recipient, original recipient becomes sender
+    setRecipientName(pkg.senderName || '');
+    setRecipientAddress(pkg.senderAddress || '');
+    setRecipientPostalCode(pkg.senderPostalCode || '');
+    setRecipientCity(pkg.senderCity || '');
+    setRecipientEmail(pkg.senderEmail || '');
+    setRecipientPhone(pkg.senderPhone || '');
+
+    setSenderName(pkg.recipientName || profile?.name || firebaseUser?.displayName || '');
+    setSenderAddress(pkg.recipientAddress || '');
+    setSenderPostalCode(pkg.recipientPostalCode || '');
+    setSenderCity(pkg.recipientCity || '');
+    setSenderEmail(pkg.recipientEmail || profile?.email || firebaseUser?.email || '');
+    setSenderPhone(pkg.recipientPhone || '');
+
+    setServiceType(pkg.serviceType || 'Standard');
+    setWeightKg(typeof pkg.weightKg === 'number' ? String(pkg.weightKg) : '2.0');
+    setDimensions(pkg.dimensions || '35 × 25 × 15 cm');
+    setDescription(`Retur av ${pkg.trackingNumber}`);
+    setIsReturnMode(true);
+    setReturnRefNumber(pkg.trackingNumber);
+  };
+
+  useEffect(() => {
+    if (returnSource) {
+      applyReturnFromParcel(returnSource);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [returnSource?.id]);
 
   const sortedActiveAgents = useMemo(() => {
     const cityNorm = recipientCity.trim().toLowerCase();
@@ -324,7 +367,23 @@ export const SendParcelView: React.FC<SendParcelViewProps> = ({
             </div>
           )}
 
-          <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2">
+          <div className="flex flex-wrap gap-2.5 justify-center pt-2">
+            <button
+              type="button"
+              onClick={() => setLabelParcel(created)}
+              className="h-11 px-5 rounded-xl bg-[#0B1220] text-white text-sm font-semibold hover:bg-slate-800 inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Printer className="w-4 h-4" />
+              Skriv ut fraktsedel
+            </button>
+            <button
+              type="button"
+              onClick={() => applyReturnFromParcel(created)}
+              className="h-11 px-5 rounded-xl bg-white border border-slate-300 text-[#0B1220] text-sm font-semibold hover:border-[#0052CC] inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <RotateCcw className="w-4 h-4" />
+              Skicka retur till samma företag
+            </button>
             <button
               type="button"
               onClick={() => onTrackSubmit(created.trackingNumber)}
@@ -339,6 +398,9 @@ export const SendParcelView: React.FC<SendParcelViewProps> = ({
                 setCreated(null);
                 setEmailStatus(null);
                 setCopiedLink(false);
+                setIsReturnMode(false);
+                setReturnRefNumber(null);
+                onClearReturn?.();
                 setRecipientName('');
                 setRecipientAddress('');
                 setRecipientPostalCode('');
@@ -359,6 +421,7 @@ export const SendParcelView: React.FC<SendParcelViewProps> = ({
             </button>
           </div>
         </div>
+        <ShippingLabelModal parcel={labelParcel} onClose={() => setLabelParcel(null)} />
       </div>
     );
   }
@@ -367,12 +430,37 @@ export const SendParcelView: React.FC<SendParcelViewProps> = ({
     <div className="max-w-4xl mx-auto px-4 md:px-8 py-8 md:py-12 space-y-6 pb-24">
       <div>
         <h1 className="font-display text-3xl font-extrabold tracking-[-0.02em] text-[#0B1220]">
-          Skicka paket
+          {isReturnMode ? 'Skicka returpaket' : 'Skicka paket'}
         </h1>
         <p className="mt-2 text-sm md:text-base text-slate-600">
-          Fyll först i mottagarens uppgifter, välj leveranssätt och ange sedan avsändarens uppgifter för att få ditt unika spårningsnummer.
+          {isReturnMode
+            ? 'Mottagare och avsändare har vänts automatiskt så att paketet går tillbaka till samma företag. Kontrollera uppgifterna och registrera för att få spårningsnummer och fraktsedel.'
+            : 'Fyll först i mottagarens uppgifter, välj leveranssätt och ange sedan avsändarens uppgifter för att få ditt unika spårningsnummer.'}
         </p>
       </div>
+
+      {isReturnMode && (
+        <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm text-[#003E99]">
+          <div className="flex items-start gap-2.5">
+            <RotateCcw className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>
+              Retur av paket <strong>{returnRefNumber}</strong> — adresserna är förifyllda tillbaka till <strong>{recipientName || 'företaget'}</strong>.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setIsReturnMode(false);
+              setReturnRefNumber(null);
+              setDescription('');
+              onClearReturn?.();
+            }}
+            className="text-xs font-semibold underline shrink-0 cursor-pointer"
+          >
+            Skicka vanligt paket istället
+          </button>
+        </div>
+      )}
 
       {!isReady && (
         <div className="bg-white border border-slate-200 rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">

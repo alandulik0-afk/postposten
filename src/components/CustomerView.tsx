@@ -8,8 +8,11 @@ import {
   KeyRound,
   Lock,
   Package,
+  Printer,
+  RotateCcw,
 } from 'lucide-react';
 import { usePostposten } from '../context/PostpostenContext';
+import { ShippingLabelModal, isReturnParcel } from './ShippingLabelModal';
 import {
   PageRoute,
   ParcelRecord,
@@ -22,6 +25,7 @@ interface CustomerViewProps {
   onNavigate: (r: PageRoute) => void;
   onTrackSubmit: (trackingNumber: string) => void;
   onOpenAuth: () => void;
+  onStartReturn: (pkg: ParcelRecord) => void;
 }
 
 type FilterKey = 'alla' | 'pagaende' | 'levererade' | 'problem';
@@ -30,6 +34,7 @@ export const CustomerView: React.FC<CustomerViewProps> = ({
   onNavigate,
   onTrackSubmit,
   onOpenAuth,
+  onStartReturn,
 }) => {
   const {
     firebaseUser,
@@ -53,6 +58,7 @@ export const CustomerView: React.FC<CustomerViewProps> = ({
   const [newCodeConfirm, setNewCodeConfirm] = useState('');
   const [codeError, setCodeError] = useState<string | null>(null);
   const [codeSaving, setCodeSaving] = useState(false);
+  const [labelParcel, setLabelParcel] = useState<ParcelRecord | null>(null);
 
   const filtered = useMemo(() => {
     return customerPackages.filter((pkg) => {
@@ -316,6 +322,11 @@ export const CustomerView: React.FC<CustomerViewProps> = ({
                       <span className="font-mono text-sm font-semibold text-[#0B1220] tabular-nums">
                         {pkg.trackingNumber}
                       </span>
+                      {isReturnParcel(pkg) && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#0B1220] text-white text-[10px] font-bold uppercase tracking-wide">
+                          Retur
+                        </span>
+                      )}
                       <span aria-hidden="true" className="text-slate-300">·</span>
                       <span className={`text-sm font-bold ${statusColorClass(pkg.status)}`}>
                         {pkg.status}
@@ -340,7 +351,23 @@ export const CustomerView: React.FC<CustomerViewProps> = ({
                       </span>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setLabelParcel(pkg)}
+                      className="h-9 px-3 rounded-lg border border-slate-300 text-xs font-semibold text-[#0B1220] hover:border-[#0052CC] inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      Fraktsedel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onStartReturn(pkg)}
+                      className="h-9 px-3 rounded-lg border border-slate-300 text-xs font-semibold text-[#0B1220] hover:border-[#0052CC] inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Skicka retur
+                    </button>
                     <button
                       type="button"
                       onClick={() => toggleExpand(pkg)}
@@ -401,6 +428,7 @@ export const CustomerView: React.FC<CustomerViewProps> = ({
           </div>
         </div>
       )}
+      <ShippingLabelModal parcel={labelParcel} onClose={() => setLabelParcel(null)} />
     </div>
   );
 };

@@ -15,6 +15,7 @@ import {
   MapPin,
   Search,
   AlertTriangle,
+  Printer,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -27,6 +28,7 @@ import {
 } from 'recharts';
 import { usePostposten } from '../context/PostpostenContext';
 import { SwedenMap } from './SwedenMap';
+import { ShippingLabelModal } from './ShippingLabelModal';
 import {
   AgentStatus,
   PACKAGE_STATUSES,
@@ -87,6 +89,7 @@ export const OwnerView: React.FC = () => {
 
   // Selected parcel for editing / map
   const [selectedPkgId, setSelectedPkgId] = useState<string | null>(null);
+  const [labelParcel, setLabelParcel] = useState<ParcelRecord | null>(null);
   const [showAgentsOnMap, setShowAgentsOnMap] = useState(true);
   const [pickMode, setPickMode] = useState(false);
   const [pickedCoords, setPickedCoords] = useState<{ lat: number; lng: number } | null>(null);
@@ -767,7 +770,17 @@ export const OwnerView: React.FC = () => {
                       </div>
                     )}
                   </div>
-                  <span className="text-xs font-semibold text-slate-600">{selectedPkg.approvalStatus}</span>
+                  <div className="flex flex-col items-end gap-1.5 shrink-0">
+                    <span className="text-xs font-semibold text-slate-600">{selectedPkg.approvalStatus}</span>
+                    <button
+                      type="button"
+                      onClick={() => setLabelParcel(selectedPkg)}
+                      className="h-8 px-2.5 rounded-lg border border-slate-300 bg-white text-[11px] font-semibold text-[#0B1220] hover:border-[#0052CC] inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Printer className="w-3 h-3" />
+                      Fraktsedel
+                    </button>
+                  </div>
                 </div>
 
                 {selectedPkg.approvalStatus === 'Väntar' && (
@@ -1196,6 +1209,7 @@ export const OwnerView: React.FC = () => {
           </div>
         </div>
       )}
+      <ShippingLabelModal parcel={labelParcel} onClose={() => setLabelParcel(null)} />
     </div>
   );
 };

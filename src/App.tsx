@@ -13,12 +13,13 @@ import { OwnerView } from './components/OwnerView';
 import { AuthModal } from './components/AuthModal';
 import { AiHelpChat } from './components/AiHelpChat';
 import { BrandLogo } from './components/BrandLogo';
-import { PageRoute } from './types/postposten';
+import { PageRoute, ParcelRecord } from './types/postposten';
 import { useOnlineStatus } from './hooks/usePWAInstall';
 
 const PostpostenShell: React.FC = () => {
   const [route, setRoute] = useState<PageRoute>('home');
   const [trackingQuery, setTrackingQuery] = useState('');
+  const [returnSourceParcel, setReturnSourceParcel] = useState<ParcelRecord | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
   const { toast, clearToast, needsCodeSetup } = usePostposten();
   const isOnline = useOnlineStatus();
@@ -39,7 +40,14 @@ const PostpostenShell: React.FC = () => {
   }, []);
 
   const navigate = (r: PageRoute) => {
+    if (r !== 'send') setReturnSourceParcel(null);
     setRoute(r);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleStartReturn = (pkg: ParcelRecord) => {
+    setReturnSourceParcel(pkg);
+    setRoute('send');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -67,6 +75,8 @@ const PostpostenShell: React.FC = () => {
             onNavigate={navigate}
             onTrackSubmit={handleTrackSubmit}
             onOpenAuth={() => setAuthOpen(true)}
+            returnSource={returnSourceParcel}
+            onClearReturn={() => setReturnSourceParcel(null)}
           />
         )}
         {route === 'customer' && (
@@ -74,6 +84,7 @@ const PostpostenShell: React.FC = () => {
             onNavigate={navigate}
             onTrackSubmit={handleTrackSubmit}
             onOpenAuth={() => setAuthOpen(true)}
+            onStartReturn={handleStartReturn}
           />
         )}
         {route === 'driver' && <DriverView onOpenAuth={() => setAuthOpen(true)} />}
