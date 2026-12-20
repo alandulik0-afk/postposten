@@ -1,0 +1,383 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwnerUid(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'yt.alan@outlook.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidUser(data, userId) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'email', 'phone', 'address', 'postalCode', 'city', 'role', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && data.uid.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 180
+        && data.role in ['customer', 'driver', 'owner', 'agent']
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 40))
+        && (!('address' in data) || (data.address is string && data.address.size() <= 200))
+        && (!('postalCode' in data) || (data.postalCode is string && data.postalCode.size() <= 20))
+        && (!('city' in data) || (data.city is string && data.city.size() <= 100))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.createdAt is string && data.createdAt.size() <= 40
+        && data.updatedAt is string && data.updatedAt.size() <= 40;
+    }
+
+    function isValidDriver(data) {
+      return data.keys().hasAll(['id', 'fullName', 'email', 'phone', 'vehicle', 'region', 'active', 'createdAt'])
+        && data.keys().hasOnly(['id', 'userId', 'fullName', 'email', 'phone', 'vehicle', 'region', 'active', 'createdAt'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && (!('userId' in data) || (data.userId is string && data.userId.size() <= 128))
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 180
+        && data.phone is string && data.phone.size() <= 40
+        && data.vehicle is string && data.vehicle.size() <= 120
+        && data.region is string && data.region.size() <= 100
+        && data.active is bool
+        && data.createdAt is string && data.createdAt.size() <= 40;
+    }
+
+    function isValidParcel(data) {
+      return data.keys().hasAll([
+          'id', 'trackingNumber', 'customerId',
+          'senderName', 'senderAddress', 'senderCity',
+          'recipientName', 'recipientAddress', 'recipientCity',
+          'status', 'approvalStatus', 'lastLocationLabel',
+          'lastPositionSource', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'trackingNumber', 'customerId', 'customerEmail',
+          'assignedDriverId', 'assignedDriverEmail', 'assignedDriverName', 'agentId',
+          'senderName', 'senderEmail', 'senderPhone', 'senderAddress', 'senderPostalCode', 'senderCity',
+          'pickupLat', 'pickupLng',
+          'recipientName', 'recipientEmail', 'recipientPhone', 'recipientAddress', 'recipientPostalCode', 'recipientCity',
+          'deliveryLat', 'deliveryLng',
+          'weightKg', 'dimensions', 'serviceType', 'description',
+          'status', 'approvalStatus', 'estimatedDelivery',
+          'lastLocationLabel', 'lastLat', 'lastLng', 'lastPositionSource',
+          'driverComment', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.trackingNumber is string && data.trackingNumber.size() >= 6 && data.trackingNumber.size() <= 40
+        && data.customerId is string && data.customerId.size() >= 1 && data.customerId.size() <= 128
+        && (!('customerEmail' in data) || (data.customerEmail is string && data.customerEmail.size() <= 180))
+        && (!('assignedDriverId' in data) || (data.assignedDriverId is string && data.assignedDriverId.size() <= 128))
+        && (!('assignedDriverEmail' in data) || (data.assignedDriverEmail is string && data.assignedDriverEmail.size() <= 180))
+        && (!('assignedDriverName' in data) || (data.assignedDriverName is string && data.assignedDriverName.size() <= 120))
+        && (!('agentId' in data) || (data.agentId is string && data.agentId.size() <= 128))
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120
+        && (!('senderEmail' in data) || (data.senderEmail is string && data.senderEmail.size() <= 180))
+        && (!('senderPhone' in data) || (data.senderPhone is string && data.senderPhone.size() <= 40))
+        && data.senderAddress is string && data.senderAddress.size() >= 1 && data.senderAddress.size() <= 200
+        && (!('senderPostalCode' in data) || (data.senderPostalCode is string && data.senderPostalCode.size() <= 20))
+        && data.senderCity is string && data.senderCity.size() >= 1 && data.senderCity.size() <= 100
+        && (!('pickupLat' in data) || (data.pickupLat is number && data.pickupLat >= -90 && data.pickupLat <= 90))
+        && (!('pickupLng' in data) || (data.pickupLng is number && data.pickupLng >= -180 && data.pickupLng <= 180))
+        && data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 120
+        && (!('recipientEmail' in data) || (data.recipientEmail is string && data.recipientEmail.size() <= 180))
+        && (!('recipientPhone' in data) || (data.recipientPhone is string && data.recipientPhone.size() <= 40))
+        && data.recipientAddress is string && data.recipientAddress.size() >= 1 && data.recipientAddress.size() <= 200
+        && (!('recipientPostalCode' in data) || (data.recipientPostalCode is string && data.recipientPostalCode.size() <= 20))
+        && data.recipientCity is string && data.recipientCity.size() >= 1 && data.recipientCity.size() <= 100
+        && (!('deliveryLat' in data) || (data.deliveryLat is number && data.deliveryLat >= -90 && data.deliveryLat <= 90))
+        && (!('deliveryLng' in data) || (data.deliveryLng is number && data.deliveryLng >= -180 && data.deliveryLng <= 180))
+        && (!('weightKg' in data) || (data.weightKg is number && data.weightKg >= 0 && data.weightKg <= 1000))
+        && (!('dimensions' in data) || (data.dimensions is string && data.dimensions.size() <= 60))
+        && (!('serviceType' in data) || (data.serviceType in ['Standard', 'Express', 'Ombudspaket', 'Hemleverans']))
+        && (!('description' in data) || (data.description is string && data.description.size() <= 400))
+        && data.status in ['Registrerat', 'Godkänt', 'Hämtat', 'På väg', 'Ankommit terminal', 'Ute för leverans', 'Levererat', 'Leveransproblem']
+        && data.approvalStatus in ['Väntar', 'Godkänd', 'Avslagen']
+        && (!('estimatedDelivery' in data) || (data.estimatedDelivery is string && data.estimatedDelivery.size() <= 40))
+        && data.lastLocationLabel is string && data.lastLocationLabel.size() <= 160
+        && (!('lastLat' in data) || (data.lastLat is number && data.lastLat >= -90 && data.lastLat <= 90))
+        && (!('lastLng' in data) || (data.lastLng is number && data.lastLng >= -180 && data.lastLng <= 180))
+        && data.lastPositionSource in ['GPS', 'Manuell registrering', 'Senast kända position']
+        && (!('driverComment' in data) || (data.driverComment is string && data.driverComment.size() <= 500))
+        && data.createdAt is string && data.createdAt.size() <= 40
+        && data.updatedAt is string && data.updatedAt.size() <= 40;
+    }
+
+    function isValidTrackingEvent(data) {
+      return data.keys().hasAll(['id', 'packageId', 'status', 'location', 'actorUid', 'actorName', 'actorRole', 'createdAt'])
+        && data.keys().hasOnly(['id', 'packageId', 'status', 'location', 'comment', 'actorUid', 'actorName', 'actorRole', 'source', 'createdAt'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.packageId is string && data.packageId.size() >= 1 && data.packageId.size() <= 128
+        && data.status is string && data.status.size() >= 1 && data.status.size() <= 60
+        && data.location is string && data.location.size() >= 1 && data.location.size() <= 160
+        && (!('comment' in data) || (data.comment is string && data.comment.size() <= 500))
+        && data.actorUid is string && data.actorUid.size() <= 128
+        && data.actorName is string && data.actorName.size() <= 120
+        && data.actorRole is string && data.actorRole.size() <= 40
+        && (!('source' in data) || (data.source is string && data.source.size() <= 60))
+        && data.createdAt is string && data.createdAt.size() <= 40;
+    }
+
+    function isValidPackagePosition(data) {
+      return data.keys().hasAll(['id', 'packageId', 'lat', 'lng', 'locationLabel', 'source', 'recordedBy', 'createdAt'])
+        && data.keys().hasOnly(['id', 'packageId', 'lat', 'lng', 'locationLabel', 'source', 'note', 'recordedBy', 'createdAt'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.packageId is string && data.packageId.size() >= 1 && data.packageId.size() <= 128
+        && data.lat is number && data.lat >= -90 && data.lat <= 90
+        && data.lng is number && data.lng >= -180 && data.lng <= 180
+        && data.locationLabel is string && data.locationLabel.size() <= 160
+        && data.source in ['GPS', 'Manuell registrering', 'Senast kända position']
+        && (!('note' in data) || (data.note is string && data.note.size() <= 300))
+        && data.recordedBy is string && data.recordedBy.size() <= 120
+        && data.createdAt is string && data.createdAt.size() <= 40;
+    }
+
+    function isValidPublicTracking(data) {
+      return data.keys().hasAll(['trackingNumber', 'packageId', 'customerId', 'status', 'originCity', 'destinationCity', 'lastLocationLabel', 'lastPositionSource', 'updatedAt'])
+        && data.keys().hasOnly(['trackingNumber', 'packageId', 'customerId', 'assignedDriverEmail', 'status', 'approvalStatus', 'serviceType', 'originCity', 'destinationCity', 'lastLocationLabel', 'lastPositionSource', 'estimatedDelivery', 'weightKg', 'timeline', 'updatedAt'])
+        && data.trackingNumber is string && data.trackingNumber.size() >= 6 && data.trackingNumber.size() <= 40
+        && data.packageId is string && data.packageId.size() <= 128
+        && data.customerId is string && data.customerId.size() <= 128
+        && (!('assignedDriverEmail' in data) || (data.assignedDriverEmail is string && data.assignedDriverEmail.size() <= 180))
+        && data.status is string && data.status.size() <= 60
+        && (!('approvalStatus' in data) || (data.approvalStatus is string && data.approvalStatus.size() <= 40))
+        && (!('serviceType' in data) || (data.serviceType is string && data.serviceType.size() <= 40))
+        && data.originCity is string && data.originCity.size() <= 100
+        && data.destinationCity is string && data.destinationCity.size() <= 100
+        && data.lastLocationLabel is string && data.lastLocationLabel.size() <= 160
+        && data.lastPositionSource is string && data.lastPositionSource.size() <= 60
+        && (!('estimatedDelivery' in data) || (data.estimatedDelivery is string && data.estimatedDelivery.size() <= 40))
+        && (!('weightKg' in data) || (data.weightKg is number && data.weightKg >= 0 && data.weightKg <= 1000))
+        && (!('timeline' in data) || (data.timeline is list && data.timeline.size() <= 40 && (data.timeline.size() == 0 || data.timeline[0] is map)))
+        && data.updatedAt is string && data.updatedAt.size() <= 40;
+    }
+
+    function isValidAgent(data) {
+      return data.keys().hasAll(['id', 'name', 'businessType', 'address', 'postalCode', 'city', 'openingHours', 'status', 'createdAt'])
+        && data.keys().hasOnly(['id', 'name', 'businessType', 'orgNumber', 'contactName', 'phone', 'address', 'postalCode', 'city', 'lat', 'lng', 'openingHours', 'capacity', 'status', 'createdAt'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.businessType in ['Privatperson', 'Företag']
+        && (!('orgNumber' in data) || (data.orgNumber is string && data.orgNumber.size() <= 40))
+        && (!('contactName' in data) || (data.contactName is string && data.contactName.size() <= 120))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 40))
+        && data.address is string && data.address.size() <= 200
+        && data.postalCode is string && data.postalCode.size() <= 20
+        && data.city is string && data.city.size() <= 100
+        && (!('lat' in data) || (data.lat is number && data.lat >= -90 && data.lat <= 90))
+        && (!('lng' in data) || (data.lng is number && data.lng >= -180 && data.lng <= 180))
+        && data.openingHours is string && data.openingHours.size() <= 120
+        && (!('capacity' in data) || (data.capacity is number && data.capacity >= 0 && data.capacity <= 100000))
+        && data.status in ['Aktiv', 'Pausad', 'Stängd']
+        && data.createdAt is string && data.createdAt.size() <= 40;
+    }
+
+    function isValidAgentApplication(data) {
+      return data.keys().hasAll(['id', 'applicantType', 'name', 'contactName', 'email', 'phone', 'address', 'city', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'applicantUid', 'applicantType', 'name', 'orgNumber', 'contactName', 'email', 'phone', 'address', 'postalCode', 'city', 'openingHours', 'spaceDescription', 'motivation', 'status', 'ownerNote', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && (!('applicantUid' in data) || (data.applicantUid is string && data.applicantUid.size() <= 128))
+        && data.applicantType in ['Privatperson', 'Företag']
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && (!('orgNumber' in data) || (data.orgNumber is string && data.orgNumber.size() <= 40))
+        && data.contactName is string && data.contactName.size() >= 1 && data.contactName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 180
+        && data.phone is string && data.phone.size() <= 40
+        && data.address is string && data.address.size() <= 200
+        && (!('postalCode' in data) || (data.postalCode is string && data.postalCode.size() <= 20))
+        && data.city is string && data.city.size() <= 100
+        && (!('openingHours' in data) || (data.openingHours is string && data.openingHours.size() <= 120))
+        && (!('spaceDescription' in data) || (data.spaceDescription is string && data.spaceDescription.size() <= 400))
+        && (!('motivation' in data) || (data.motivation is string && data.motivation.size() <= 500))
+        && data.status in ['Ny ansökan', 'Komplettering begärd', 'Godkänd', 'Avslagen']
+        && (!('ownerNote' in data) || (data.ownerNote is string && data.ownerNote.size() <= 500))
+        && data.createdAt is string && data.createdAt.size() <= 40
+        && data.updatedAt is string && data.updatedAt.size() <= 40;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'actorUid', 'actorName', 'actorRole', 'action', 'entityType', 'entityId', 'details', 'createdAt'])
+        && data.keys().hasOnly(['id', 'actorUid', 'actorName', 'actorRole', 'action', 'entityType', 'entityId', 'details', 'createdAt'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.actorUid is string && data.actorUid.size() <= 128
+        && data.actorName is string && data.actorName.size() <= 120
+        && data.actorRole is string && data.actorRole.size() <= 40
+        && data.action is string && data.action.size() <= 120
+        && data.entityType is string && data.entityType.size() <= 60
+        && data.entityId is string && data.entityId.size() <= 128
+        && data.details is string && data.details.size() <= 500
+        && data.createdAt is string && data.createdAt.size() <= 40;
+    }
+
+    function isAssignedDriver(parcelData) {
+      return isVerified() && (
+        ('assignedDriverId' in parcelData && parcelData.assignedDriverId == request.auth.uid) ||
+        ('assignedDriverEmail' in parcelData && parcelData.assignedDriverEmail == request.auth.token.email)
+      );
+    }
+
+    // Users collection (PII isolated to owner or admin)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwnerUid(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isVerified() && isOwnerUid(userId)
+        && isValidUser(incoming(), userId)
+        && (incoming().role == 'customer' || isAdmin());
+      allow update: if isValidId(userId) && isVerified() && isValidUser(incoming(), userId) && (
+        isAdmin() || (
+          isOwnerUid(userId)
+          && incoming().role == existing().role
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'address', 'postalCode', 'city', 'photoURL', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // Admins registry
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwnerUid(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isValidId(userId) && isAdmin();
+    }
+
+    // Drivers directory
+    match /drivers/{driverId} {
+      allow get: if isValidId(driverId) && isSignedIn() && (isAdmin() || existing().userId == request.auth.uid || existing().email == request.auth.token.email);
+      allow list: if isAdmin() || (isVerified() && resource.data.email == request.auth.token.email);
+      allow create, update: if isValidId(driverId) && isAdmin() && isValidDriver(incoming());
+      allow delete: if isValidId(driverId) && isAdmin();
+    }
+
+    // Packages (strict RBAC: customers own, drivers assigned, owner full access)
+    match /packages/{packageId} {
+      allow get: if isValidId(packageId) && isSignedIn() && (
+        isAdmin() ||
+        existing().customerId == request.auth.uid ||
+        isAssignedDriver(existing())
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.customerId == request.auth.uid ||
+        (isVerified() && resource.data.assignedDriverEmail == request.auth.token.email) ||
+        resource.data.assignedDriverId == request.auth.uid
+      );
+      allow create: if isValidId(packageId) && isVerified() && isValidParcel(incoming()) && (
+        isAdmin() || (
+          incoming().customerId == request.auth.uid &&
+          incoming().status == 'Registrerat' &&
+          incoming().approvalStatus == 'Väntar'
+        )
+      );
+      allow update: if isValidId(packageId) && isVerified() && isValidParcel(incoming()) && (
+        isAdmin() || (
+          isAssignedDriver(existing()) &&
+          incoming().customerId == existing().customerId &&
+          incoming().trackingNumber == existing().trackingNumber &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'lastLocationLabel', 'lastLat', 'lastLng', 'lastPositionSource', 'driverComment', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(packageId) && isAdmin();
+
+      match /events/{eventId} {
+        allow get, list: if isValidId(packageId) && isSignedIn() && (
+          isAdmin() ||
+          get(/databases/$(database)/documents/packages/$(packageId)).data.customerId == request.auth.uid ||
+          isAssignedDriver(get(/databases/$(database)/documents/packages/$(packageId)).data)
+        );
+        allow create: if isValidId(packageId) && isValidId(eventId) && isVerified() && isValidTrackingEvent(incoming()) && (
+          isAdmin() ||
+          (incoming().actorUid == request.auth.uid && get(/databases/$(database)/documents/packages/$(packageId)).data.customerId == request.auth.uid) ||
+          (incoming().actorUid == request.auth.uid && isAssignedDriver(get(/databases/$(database)/documents/packages/$(packageId)).data))
+        );
+        allow update, delete: if isValidId(packageId) && isValidId(eventId) && isAdmin();
+      }
+
+      match /positions/{positionId} {
+        allow get, list: if isValidId(packageId) && isSignedIn() && (
+          isAdmin() ||
+          get(/databases/$(database)/documents/packages/$(packageId)).data.customerId == request.auth.uid ||
+          isAssignedDriver(get(/databases/$(database)/documents/packages/$(packageId)).data)
+        );
+        allow create: if isValidId(packageId) && isValidId(positionId) && isVerified() && isValidPackagePosition(incoming()) && (
+          isAdmin() ||
+          isAssignedDriver(get(/databases/$(database)/documents/packages/$(packageId)).data)
+        );
+        allow update, delete: if isValidId(packageId) && isValidId(positionId) && isAdmin();
+      }
+    }
+
+    // Public tracking snapshot (ZERO PII — lookup by exact tracking number only)
+    match /publicTracking/{trackingNumber} {
+      allow get: if isValidId(trackingNumber);
+      allow list: if isAdmin();
+      allow create: if isValidId(trackingNumber) && isVerified() && isValidPublicTracking(incoming()) && (
+        isAdmin() || incoming().customerId == request.auth.uid
+      );
+      allow update: if isValidId(trackingNumber) && isVerified() && isValidPublicTracking(incoming()) && (
+        isAdmin() || (
+          'assignedDriverEmail' in existing() && existing().assignedDriverEmail == request.auth.token.email &&
+          incoming().customerId == existing().customerId &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'lastLocationLabel', 'lastPositionSource', 'timeline', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(trackingNumber) && isAdmin();
+    }
+
+    // Approved/paused agents directory
+    match /agents/{agentId} {
+      allow get: if isValidId(agentId);
+      allow list: if resource.data.status in ['Aktiv', 'Pausad'] || isAdmin();
+      allow create, update: if isValidId(agentId) && isAdmin() && isValidAgent(incoming());
+      allow delete: if isValidId(agentId) && isAdmin();
+    }
+
+    // Agent applications
+    match /agentApplications/{applicationId} {
+      allow get: if isValidId(applicationId) && (isAdmin() || (isSignedIn() && existing().applicantUid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.applicantUid == request.auth.uid);
+      allow create: if isValidId(applicationId) && isVerified() && isValidAgentApplication(incoming())
+        && incoming().applicantUid == request.auth.uid
+        && incoming().status == 'Ny ansökan';
+      allow update: if isValidId(applicationId) && isVerified() && isValidAgentApplication(incoming()) && isAdmin();
+      allow delete: if isValidId(applicationId) && isAdmin();
+    }
+
+    // Audit logs (immutable, admin read)
+    match /auditLogs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(logId) && isVerified() && isValidAuditLog(incoming()) && incoming().actorUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // Connection check document (read-only ping)
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+    }
+  }
+}

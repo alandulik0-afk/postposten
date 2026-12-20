@@ -1,0 +1,72 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+@layer base {
+  :root {
+    --pp-blue: #0052CC;
+    --pp-blue-hover: #003E99;
+    --pp-ink: #0B1220;
+    --pp-red: #DC2626;
+    --pp-bg: #F8FAFC;
+    --pp-surface: #FFFFFF;
+    --pp-border: #E2E8F0;
+  }
+
+  html {
+    font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    color: var(--pp-ink);
+    background-color: var(--pp-bg);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+
+  .font-mono, code, pre {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Keep Leaflet controls neatly layered below app modals and drawers */
+.leaflet-container {
+  font-family: 'DM Sans', sans-serif !important;
+  z-index: 1;
+  background: #E8EFF7;
+}
+
+.leaflet-top,
+.leaflet-bottom {
+  z-index: 10 !important;
+}
+
+.pp-marker-icon {
+  background: transparent;
+  border: none;
+}
+
+.leaflet-popup-content-wrapper {
+  border-radius: 12px;
+  box-shadow: 0 10px 30px rgba(11, 18, 32, 0.14);
+  border: 1px solid #E2E8F0;
+}
+
+.leaflet-popup-content {
+  margin: 12px 14px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

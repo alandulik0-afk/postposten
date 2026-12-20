@@ -1,0 +1,6 @@
+{
+  "name": "POSTPOSTEN",
+  "description": "En komplett svensk pakettjänst och installerbar webbapp med spårning, Google-inloggning, kundkonto, chaufförspanel, paketombud, interaktiv karta och PIN-skyddad ägarpanel.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

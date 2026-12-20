@@ -1,0 +1,249 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Registrerad användarprofil i POSTPOSTEN med skyddade kontaktuppgifter.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 200 },
+        "postalCode": { "type": "string", "maxLength": 20 },
+        "city": { "type": "string", "maxLength": 100 },
+        "role": { "type": "string", "enum": ["customer", "driver", "owner", "agent"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "email", "role", "createdAt", "updatedAt"]
+    },
+    "Driver": {
+      "title": "Driver",
+      "description": "Registrerad chaufför kopplad till ett Google-konto eller demo-profil.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 180 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "vehicle": { "type": "string", "maxLength": 120 },
+        "region": { "type": "string", "maxLength": 100 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "fullName", "email", "phone", "vehicle", "region", "active", "createdAt"]
+    },
+    "Parcel": {
+      "title": "Parcel",
+      "description": "Privat paketförsändelse med avsändare, mottagare, koordinater, status och tilldelning.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "trackingNumber": { "type": "string", "maxLength": 40, "pattern": "^PP-SE-[0-9A-Z\\-]+$" },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "assignedDriverId": { "type": "string", "maxLength": 128 },
+        "assignedDriverEmail": { "type": "string", "maxLength": 180 },
+        "assignedDriverName": { "type": "string", "maxLength": 120 },
+        "agentId": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "senderPhone": { "type": "string", "maxLength": 40 },
+        "senderAddress": { "type": "string", "maxLength": 200 },
+        "senderPostalCode": { "type": "string", "maxLength": 20 },
+        "senderCity": { "type": "string", "maxLength": 100 },
+        "pickupLat": { "type": "number" },
+        "pickupLng": { "type": "number" },
+        "recipientName": { "type": "string", "maxLength": 120 },
+        "recipientPhone": { "type": "string", "maxLength": 40 },
+        "recipientAddress": { "type": "string", "maxLength": 200 },
+        "recipientPostalCode": { "type": "string", "maxLength": 20 },
+        "recipientCity": { "type": "string", "maxLength": 100 },
+        "deliveryLat": { "type": "number" },
+        "deliveryLng": { "type": "number" },
+        "weightKg": { "type": "number" },
+        "dimensions": { "type": "string", "maxLength": 60 },
+        "serviceType": { "type": "string", "enum": ["Standard", "Express", "Ombudspaket", "Hemleverans"] },
+        "description": { "type": "string", "maxLength": 400 },
+        "status": {
+          "type": "string",
+          "enum": ["Registrerat", "Godkänt", "Hämtat", "På väg", "Ankommit terminal", "Ute för leverans", "Levererat", "Leveransproblem"]
+        },
+        "approvalStatus": { "type": "string", "enum": ["Väntar", "Godkänd", "Avslagen"] },
+        "estimatedDelivery": { "type": "string", "maxLength": 40 },
+        "lastLocationLabel": { "type": "string", "maxLength": 160 },
+        "lastLat": { "type": "number" },
+        "lastLng": { "type": "number" },
+        "lastPositionSource": { "type": "string", "enum": ["GPS", "Manuell registrering", "Senast kända position"] },
+        "driverComment": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "trackingNumber", "customerId", "senderName", "senderAddress", "senderCity", "recipientName", "recipientAddress", "recipientCity", "status", "approvalStatus", "lastLocationLabel", "lastPositionSource", "createdAt", "updatedAt"]
+    },
+    "TrackingEvent": {
+      "title": "TrackingEvent",
+      "description": "Enskild spårningshändelse för ett paket.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "packageId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "maxLength": 60 },
+        "location": { "type": "string", "maxLength": 160 },
+        "comment": { "type": "string", "maxLength": 500 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "maxLength": 40 },
+        "source": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "packageId", "status", "location", "actorUid", "actorName", "actorRole", "createdAt"]
+    },
+    "PackagePosition": {
+      "title": "PackagePosition",
+      "description": "Registrerad koordinat för ett paket med tydlig källa.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "packageId": { "type": "string", "maxLength": 128 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "locationLabel": { "type": "string", "maxLength": 160 },
+        "source": { "type": "string", "enum": ["GPS", "Manuell registrering", "Senast kända position"] },
+        "note": { "type": "string", "maxLength": 300 },
+        "recordedBy": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "packageId", "lat", "lng", "locationLabel", "source", "recordedBy", "createdAt"]
+    },
+    "PublicTracking": {
+      "title": "PublicTracking",
+      "description": "Offentlig spårningssammanfattning utan personuppgifter (inga adresser, telefonnummer eller e-post).",
+      "type": "object",
+      "properties": {
+        "trackingNumber": { "type": "string", "maxLength": 40 },
+        "packageId": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "maxLength": 60 },
+        "serviceType": { "type": "string", "maxLength": 40 },
+        "originCity": { "type": "string", "maxLength": 100 },
+        "destinationCity": { "type": "string", "maxLength": 100 },
+        "lastLocationLabel": { "type": "string", "maxLength": 160 },
+        "lastPositionSource": { "type": "string", "maxLength": 60 },
+        "estimatedDelivery": { "type": "string", "maxLength": 40 },
+        "weightKg": { "type": "number" },
+        "timeline": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["trackingNumber", "packageId", "customerId", "status", "originCity", "destinationCity", "lastLocationLabel", "lastPositionSource", "updatedAt"]
+    },
+    "Agent": {
+      "title": "Agent",
+      "description": "Godkänt eller pausat paketombud.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "businessType": { "type": "string", "enum": ["Privatperson", "Företag"] },
+        "orgNumber": { "type": "string", "maxLength": 40 },
+        "contactName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 200 },
+        "postalCode": { "type": "string", "maxLength": 20 },
+        "city": { "type": "string", "maxLength": 100 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "openingHours": { "type": "string", "maxLength": 120 },
+        "capacity": { "type": "number" },
+        "status": { "type": "string", "enum": ["Aktiv", "Pausad", "Stängd"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "businessType", "address", "postalCode", "city", "openingHours", "status", "createdAt"]
+    },
+    "AgentApplication": {
+      "title": "AgentApplication",
+      "description": "Ansökan om att bli paketombud.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "applicantUid": { "type": "string", "maxLength": 128 },
+        "applicantType": { "type": "string", "enum": ["Privatperson", "Företag"] },
+        "name": { "type": "string", "maxLength": 120 },
+        "orgNumber": { "type": "string", "maxLength": 40 },
+        "contactName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 200 },
+        "postalCode": { "type": "string", "maxLength": 20 },
+        "city": { "type": "string", "maxLength": 100 },
+        "openingHours": { "type": "string", "maxLength": 120 },
+        "spaceDescription": { "type": "string", "maxLength": 400 },
+        "motivation": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["Ny ansökan", "Komplettering begärd", "Godkänd", "Avslagen"] },
+        "ownerNote": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "applicantType", "name", "contactName", "email", "phone", "address", "city", "status", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Logg över viktiga ändringar av paket, statusar, positioner och ombud.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "maxLength": 40 },
+        "action": { "type": "string", "maxLength": 120 },
+        "entityType": { "type": "string", "maxLength": 60 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorUid", "actorName", "actorRole", "action", "entityType", "entityId", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Privata användarprofiler."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Administratörslista för POSTPOSTEN."
+    },
+    "/drivers/{driverId}": {
+      "schema": { "$ref": "#/entities/Driver" },
+      "description": "Registrerade chaufförer."
+    },
+    "/packages/{packageId}": {
+      "schema": { "$ref": "#/entities/Parcel" },
+      "description": "Privata paketförsändelser."
+    },
+    "/packages/{packageId}/events/{eventId}": {
+      "schema": { "$ref": "#/entities/TrackingEvent" },
+      "description": "Spårningshändelser för respektive paket."
+    },
+    "/packages/{packageId}/positions/{positionId}": {
+      "schema": { "$ref": "#/entities/PackagePosition" },
+      "description": "Registrerade koordinater och positionskällor för paket."
+    },
+    "/publicTracking/{trackingNumber}": {
+      "schema": { "$ref": "#/entities/PublicTracking" },
+      "description": "Offentlig paketspårning utan PII."
+    },
+    "/agents/{agentId}": {
+      "schema": { "$ref": "#/entities/Agent" },
+      "description": "Offentliga godkända paketombud."
+    },
+    "/agentApplications/{applicationId}": {
+      "schema": { "$ref": "#/entities/AgentApplication" },
+      "description": "Ansökningar om att bli paketombud."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Revisionslogg för viktiga ändringar."
+    }
+  }
+}
