@@ -263,13 +263,19 @@ export const SendParcelView: React.FC<SendParcelViewProps> = ({
               className={`text-left rounded-xl border p-4 space-y-3 ${
                 emailStatus.sent
                   ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                  : 'bg-blue-50/70 border-blue-200 text-[#0B1220]'
+                  : emailStatus.loading
+                    ? 'bg-blue-50/70 border-blue-200 text-[#0B1220]'
+                    : 'bg-amber-50 border-amber-300 text-amber-950'
               }`}
             >
               <div className="flex items-start gap-2.5 text-sm">
                 <Mail
                   className={`w-4 h-4 mt-0.5 shrink-0 ${
-                    emailStatus.sent ? 'text-emerald-700' : 'text-[#0052CC]'
+                    emailStatus.sent
+                      ? 'text-emerald-700'
+                      : emailStatus.loading
+                        ? 'text-[#0052CC]'
+                        : 'text-amber-700'
                   }`}
                 />
                 <div className="space-y-1 min-w-0">
@@ -278,9 +284,9 @@ export const SendParcelView: React.FC<SendParcelViewProps> = ({
                       ? 'Skickar e-post till mottagaren...'
                       : emailStatus.sent
                         ? `Mejl skickat till ${created.recipientEmail}`
-                        : `Spårningslänk redo för ${created.recipientEmail}`}
+                        : `Kunde inte skicka mejl automatiskt till ${created.recipientEmail}`}
                   </div>
-                  <p className="text-xs text-slate-600">{emailStatus.message}</p>
+                  <p className="text-xs text-slate-700">{emailStatus.message}</p>
                 </div>
               </div>
 

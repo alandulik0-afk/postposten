@@ -220,8 +220,15 @@ async function requireGoogleUser(req: AuthedRequest, res: Response, next: NextFu
 }
 
 // Validation schemas
+const storedHexRecordSchema = z.object({
+  salt: z.string().regex(/^[0-9a-f]{32}$/),
+  hash: z.string().regex(/^[0-9a-f]{128}$/),
+  updatedAt: z.string().max(40).optional(),
+});
+
 const pinSchema = z.object({
   pin: z.string().trim().min(4, 'PIN-koden måste vara minst 4 tecken.').max(12, 'PIN-koden får vara högst 12 tecken.'),
+  storedPinRecord: storedHexRecordSchema.optional(),
 });
 
 const changePinSchema = z.object({
@@ -271,20 +278,22 @@ app.post('/api/owner/setup-pin', requireGoogleUser, (req: AuthedRequest, res: Re
     return;
   }
   const user = req.firebaseUser!;
+  const nowIso = new Date().toISOString();
   const { salt, hash } = hashPin(parsed.data.pin);
   writeStoredPin({
     salt,
     hash,
     createdByUid: user.uid,
     createdByEmail: user.email,
-    updatedAt: new Date().toISOString(),
+    updatedAt: nowIso,
   });
   const session = createOwnerSession(user.uid, user.email);
   res.status(201).json({
     ok: true,
     ownerSessionToken: session.token,
     expiresAt: session.expiresAt,
-    message: 'PIN-koden är skapad och sparad säkert på servern.',
+    pinRecord: { salt, hash, updatedAt: nowIso },
+    message: 'PIN-koden är skapad och sparad säkert.',
   });
 });
 
@@ -307,7 +316,19 @@ app.post('/api/owner/verify-pin', requireGoogleUser, (req: AuthedRequest, res: R
   }
 
   const envPin = (process.env.OWNER_PIN || '').trim();
-  const stored = readStoredPin();
+  let stored = readStoredPin();
+  let hydratedFromCloud = false;
+
+  if (!envPin && !stored && parsed.data.storedPinRecord && user.email.toLowerCase() === 'yt.alan@outlook.com') {
+    stored = {
+      salt: parsed.data.storedPinRecord.salt,
+      hash: parsed.data.storedPinRecord.hash,
+      createdByUid: user.uid,
+      createdByEmail: user.email,
+      updatedAt: parsed.data.storedPinRecord.updatedAt || new Date().toISOString(),
+    };
+    hydratedFromCloud = true;
+  }
 
   if (!envPin && !stored) {
     res.status(409).json({ error: 'Ingen PIN-kod är skapad ännu. Skapa en PIN-kod först.', setupRequired: true });
@@ -325,11 +346,15 @@ app.post('/api/owner/verify-pin', requireGoogleUser, (req: AuthedRequest, res: R
   }
 
   clearAttempts(limitKey);
+  if (hydratedFromCloud && stored) {
+    writeStoredPin(stored);
+  }
   const session = createOwnerSession(user.uid, user.email);
   res.json({
     ok: true,
     ownerSessionToken: session.token,
     expiresAt: session.expiresAt,
+    ...(!envPin && stored ? { pinRecord: { salt: stored.salt, hash: stored.hash, updatedAt: stored.updatedAt } } : {}),
   });
 });
 

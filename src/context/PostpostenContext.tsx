@@ -217,6 +217,7 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     envOverride: boolean;
     setupRequired: boolean;
   } | null>(null);
+  const cachedOwnerPinRef = useRef<{ salt: string; hash: string; updatedAt?: string } | null>(null);
 
   const [toast, setToast] = useState<{ message: string; type: 'ok' | 'error' } | null>(null);
   const [googleAuthError, setGoogleAuthError] = useState<GoogleAuthDiagnostic | null>(null);
@@ -253,18 +254,78 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   const clearToast = useCallback(() => setToast(null), []);
 
+  const readOwnerPinFromCloud = useCallback(
+    async (user?: User | null): Promise<{ salt: string; hash: string; updatedAt?: string } | null> => {
+      const target = user ?? auth.currentUser;
+      if (!target || !target.emailVerified || target.email !== OWNER_BOOTSTRAP_EMAIL) return null;
+      try {
+        const snap = await getDoc(doc(db, 'ownerSettings', 'pin'));
+        if (!snap.exists()) return null;
+        const data = snap.data() as { salt?: unknown; hash?: unknown; updatedAt?: unknown };
+        if (typeof data.salt === 'string' && typeof data.hash === 'string') {
+          const rec = {
+            salt: data.salt,
+            hash: data.hash,
+            updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : undefined,
+          };
+          cachedOwnerPinRef.current = rec;
+          return rec;
+        }
+        return null;
+      } catch {
+        return null;
+      }
+    },
+    []
+  );
+
+  const saveOwnerPinToCloud = useCallback(
+    async (user: User, record: { salt: string; hash: string; updatedAt?: string }) => {
+      if (!user.emailVerified || user.email !== OWNER_BOOTSTRAP_EMAIL) return;
+      const updatedAt = record.updatedAt || new Date().toISOString();
+      try {
+        await setDoc(doc(db, 'ownerSettings', 'pin'), {
+          salt: record.salt,
+          hash: record.hash,
+          updatedAt,
+          updatedByUid: user.uid,
+        });
+        cachedOwnerPinRef.current = { salt: record.salt, hash: record.hash, updatedAt };
+      } catch (err) {
+        console.error('Could not save owner PIN hash to Firestore:', err);
+        cachedOwnerPinRef.current = { salt: record.salt, hash: record.hash, updatedAt };
+        showToast('PIN-koden sparades lokalt men kunde inte sparas permanent i molnet.', 'error');
+      }
+    },
+    [showToast]
+  );
+
   // Boot connection check & owner PIN status
-  const refreshOwnerPinStatus = useCallback(async () => {
+  const refreshOwnerPinStatus = useCallback(async (targetUser?: User | null) => {
     try {
       const res = await fetch('/api/owner/status');
       if (res.ok) {
-        const data = await res.json();
+        const data = (await res.json()) as {
+          configured: boolean;
+          envOverride: boolean;
+          setupRequired: boolean;
+        };
+        if (!data.configured && !data.envOverride) {
+          const cloudPin = await readOwnerPinFromCloud(targetUser);
+          if (cloudPin) {
+            setOwnerPinStatus({ configured: true, envOverride: false, setupRequired: false });
+            return;
+          }
+        }
         setOwnerPinStatus(data);
       }
     } catch {
-      // Ignore offline fetch failure
+      const cloudPin = await readOwnerPinFromCloud(targetUser);
+      if (cloudPin) {
+        setOwnerPinStatus({ configured: true, envOverride: false, setupRequired: false });
+      }
     }
-  }, []);
+  }, [readOwnerPinFromCloud]);
 
   const saveCodeRecordToCloud = useCallback(
     async (user: User, record: { salt: string; hash: string; updatedAt?: string }) => {
@@ -279,12 +340,13 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           updatedAt,
         });
         cachedCodeRecordRef.current = { salt: record.salt, hash: record.hash, updatedAt };
-      } catch {
-        // Keep in-memory ref so verification still succeeds this session
+      } catch (err) {
+        console.error('Could not save account code hash to Firestore:', err);
         cachedCodeRecordRef.current = { salt: record.salt, hash: record.hash, updatedAt };
+        showToast('Koden sparades för nu, men kunde inte sparas permanent i molnet.', 'error');
       }
     },
-    []
+    [showToast]
   );
 
   const readCodeRecordFromCloud = useCallback(
@@ -407,8 +469,10 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           // Handled via error logger
         }
         await refreshAccountCodeStatus(user);
+        await refreshOwnerPinStatus(user);
       } else {
         cachedCodeRecordRef.current = null;
+        cachedOwnerPinRef.current = null;
         setProfile(null);
         setHasAccountCode(null);
         setAccountCodeChecked(true);
@@ -805,6 +869,11 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       const user = auth.currentUser;
       if (!user) return { ok: false, error: 'Logga in med Google först.' };
       try {
+        const existingCloudPin = cachedOwnerPinRef.current || (await readOwnerPinFromCloud(user));
+        if (existingCloudPin) {
+          setOwnerPinStatus({ configured: true, envOverride: false, setupRequired: false });
+          return { ok: false, error: 'Du har redan en ägar-PIN. Ange din befintliga PIN-kod.' };
+        }
         const idToken = await user.getIdToken();
         const res = await fetch('/api/owner/setup-pin', {
           method: 'POST',
@@ -816,16 +885,19 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) return { ok: false, error: data.error || 'Kunde inte spara PIN-kod.' };
+        if (data.pinRecord?.salt && data.pinRecord?.hash) {
+          await saveOwnerPinToCloud(user, data.pinRecord);
+        }
         setOwnerPinToken(data.ownerSessionToken);
         setOwnerPinExpiresAt(data.expiresAt);
-        await refreshOwnerPinStatus();
-        showToast('Ägarens PIN-kod är skapad och kontrolleras säkert på servern.');
+        await refreshOwnerPinStatus(user);
+        showToast('Ägarens PIN-kod är permanent sparad och kontrolleras på servern.');
         return { ok: true };
       } catch {
         return { ok: false, error: 'Kunde inte kontakta servern.' };
       }
     },
-    [refreshOwnerPinStatus, showToast]
+    [readOwnerPinFromCloud, refreshOwnerPinStatus, saveOwnerPinToCloud, showToast]
   );
 
   const verifyOwnerPin = useCallback(
@@ -834,18 +906,25 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       if (!user) return { ok: false, error: 'Logga in med Google först.' };
       try {
         const idToken = await user.getIdToken();
+        const storedPinRecord = cachedOwnerPinRef.current || (await readOwnerPinFromCloud(user));
         const res = await fetch('/api/owner/verify-pin', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${idToken}`,
           },
-          body: JSON.stringify({ pin }),
+          body: JSON.stringify({
+            pin,
+            ...(storedPinRecord ? { storedPinRecord } : {}),
+          }),
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-          if (data.setupRequired) await refreshOwnerPinStatus();
+          if (data.setupRequired) await refreshOwnerPinStatus(user);
           return { ok: false, error: data.error || 'Fel PIN-kod.' };
+        }
+        if (data.pinRecord?.salt && data.pinRecord?.hash) {
+          await saveOwnerPinToCloud(user, data.pinRecord);
         }
         setOwnerPinToken(data.ownerSessionToken);
         setOwnerPinExpiresAt(data.expiresAt);
@@ -855,7 +934,7 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         return { ok: false, error: 'Kunde inte kontakta servern.' };
       }
     },
-    [refreshOwnerPinStatus, showToast]
+    [readOwnerPinFromCloud, refreshOwnerPinStatus, saveOwnerPinToCloud, showToast]
   );
 
   const lockOwnerPanel = useCallback(async () => {

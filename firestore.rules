@@ -394,6 +394,23 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    function isValidOwnerPin(data) {
+      return data.keys().hasAll(['salt', 'hash', 'updatedAt', 'updatedByUid'])
+        && data.keys().hasOnly(['salt', 'hash', 'updatedAt', 'updatedByUid'])
+        && data.salt is string && data.salt.matches('^[0-9a-f]{32}$')
+        && data.hash is string && data.hash.matches('^[0-9a-f]{128}$')
+        && data.updatedAt is string && data.updatedAt.size() <= 40
+        && data.updatedByUid is string && data.updatedByUid.size() <= 128;
+    }
+
+    // Owner PIN hash backup (salted scrypt only — strictly admin-only, never plaintext)
+    match /ownerSettings/{settingId} {
+      allow get: if settingId == 'pin' && isAdmin();
+      allow list: if false;
+      allow create, update: if settingId == 'pin' && isAdmin() && isValidOwnerPin(incoming());
+      allow delete: if false;
+    }
+
     // Connection check document (read-only ping)
     match /test/{docId} {
       allow get: if docId == 'connection';
