@@ -1,8 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
   User,
+  getRedirectResult,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
 } from 'firebase/auth';
 import {
@@ -24,6 +26,9 @@ import {
   googleProvider,
   OWNER_BOOTSTRAP_EMAIL,
   OperationType,
+  GoogleAuthDiagnostic,
+  isCrossOriginIframe,
+  mapGoogleAuthError,
   handleFirestoreError,
   testFirestoreConnection,
 } from '../lib/firebase';
@@ -110,9 +115,12 @@ interface PostpostenContextValue {
   toast: { message: string; type: 'ok' | 'error' } | null;
   showToast: (message: string, type?: 'ok' | 'error') => void;
   clearToast: () => void;
+  googleAuthError: GoogleAuthDiagnostic | null;
+  clearGoogleAuthError: () => void;
 
   // Auth actions
   signInGoogle: () => Promise<User | null>;
+  signInGoogleRedirect: () => Promise<void>;
   refreshAccountCodeStatus: (user?: User | null) => Promise<void>;
   setupAccountCode: (code: string) => Promise<{ ok: boolean; error?: string }>;
   verifyAccountCode: (code: string, email?: string) => Promise<{ ok: boolean; error?: string; needsSetup?: boolean }>;
@@ -210,6 +218,8 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   } | null>(null);
 
   const [toast, setToast] = useState<{ message: string; type: 'ok' | 'error' } | null>(null);
+  const [googleAuthError, setGoogleAuthError] = useState<GoogleAuthDiagnostic | null>(null);
+  const clearGoogleAuthError = useCallback(() => setGoogleAuthError(null), []);
 
   // Firestore synced state
   const [publicAgents, setPublicAgents] = useState<AgentRecord[]>([]);
@@ -283,7 +293,23 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   useEffect(() => {
     testFirestoreConnection();
     refreshOwnerPinStatus();
-  }, [refreshOwnerPinStatus]);
+
+    // Complete Google sign-in if returning from signInWithRedirect fallback
+    getRedirectResult(auth)
+      .then(async (cred) => {
+        if (cred?.user) {
+          setGoogleAuthError(null);
+          await refreshAccountCodeStatus(cred.user);
+        }
+      })
+      .catch((err: unknown) => {
+        const diag = mapGoogleAuthError(err);
+        if (diag.code !== 'auth/popup-closed-by-user') {
+          setGoogleAuthError(diag);
+          showToast(diag.message, 'error');
+        }
+      });
+  }, [refreshOwnerPinStatus, refreshAccountCodeStatus, showToast]);
 
   // Ensure user profile doc exists in Firestore
   const ensureUserProfile = useCallback(async (user: User): Promise<UserProfile | null> => {
@@ -491,17 +517,61 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     [firebaseUser, profile, isGoogleAdmin]
   );
 
-  // Google Sign-In (for account creation & verifying cloud identity)
+  // Redirect-based fallback (for Microsoft Edge/Chrome popup blockers & mobile)
+  const signInGoogleRedirect = useCallback(async (): Promise<void> => {
+    setGoogleAuthError(null);
+    if (isCrossOriginIframe()) {
+      const diag: GoogleAuthDiagnostic = {
+        code: 'iframe-redirect-blocked',
+        message:
+          'Google tillåter inte omdirigering inuti ett inbäddat fönster. Öppna appen direkt i en egen flik i Chrome eller Microsoft Edge och försök igen.',
+        canUseRedirect: false,
+        hostname: window.location.hostname,
+      };
+      setGoogleAuthError(diag);
+      showToast(diag.message, 'error');
+      return;
+    }
+    try {
+      await signInWithRedirect(auth, googleProvider);
+    } catch (err: unknown) {
+      const diag = mapGoogleAuthError(err);
+      setGoogleAuthError(diag);
+      showToast(diag.message, 'error');
+    }
+  }, [showToast]);
+
+  // Google Sign-In (popup primary, detailed diagnostics + safe redirect fallback)
   const signInGoogle = useCallback(async (): Promise<User | null> => {
+    setGoogleAuthError(null);
     try {
       const cred = await signInWithPopup(auth, googleProvider);
       await refreshAccountCodeStatus(cred.user);
       return cred.user;
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Google-inloggning avbröts.';
-      if (!msg.includes('popup-closed-by-user')) {
-        showToast('Kunde inte logga in med Google. Kontrollera att popup-fönster tillåts.', 'error');
+      const diag = mapGoogleAuthError(err);
+      if (diag.code === 'auth/popup-closed-by-user') {
+        setGoogleAuthError(diag);
+        return null;
       }
+      // Auto-fallback to redirect on standalone sites (e.g., Render) when browser blocks popups
+      if (
+        (diag.code === 'auth/popup-blocked' || diag.code === 'auth/operation-not-supported-in-this-environment') &&
+        !isCrossOriginIframe()
+      ) {
+        showToast('Popup blockerades — växlar säkert till omdirigering...', 'ok');
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return null;
+        } catch (redirErr: unknown) {
+          const redirDiag = mapGoogleAuthError(redirErr);
+          setGoogleAuthError(redirDiag);
+          showToast(redirDiag.message, 'error');
+          return null;
+        }
+      }
+      setGoogleAuthError(diag);
+      showToast(diag.message, 'error');
       return null;
     }
   }, [refreshAccountCodeStatus, showToast]);
@@ -1335,7 +1405,10 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         toast,
         showToast,
         clearToast,
+        googleAuthError,
+        clearGoogleAuthError,
         signInGoogle,
+        signInGoogleRedirect,
         refreshAccountCodeStatus,
         setupAccountCode,
         verifyAccountCode,

@@ -159,7 +159,22 @@ function clearAttempts(key: string): void {
 // Express setup
 const app = express();
 app.set('trust proxy', 1);
+app.use((_req: Request, res: Response, next: NextFunction) => {
+  // Ensures Google Sign-In popup window.opener / postMessage works reliably in Chrome & Microsoft Edge
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  next();
+});
 app.use(express.json({ limit: '1mb' }));
+
+// Public non-secret auth diagnostics (never exposes any secret or API key)
+app.get('/api/auth/health', (req: Request, res: Response) => {
+  res.json({
+    ok: true,
+    firebaseProjectConfigured: Boolean(firebaseProjectId),
+    host: req.get('host') || null,
+    coop: 'same-origin-allow-popups',
+  });
+});
 
 // Guard middleware for verifying Firebase ID Token (needs no IAM)
 interface AuthedRequest extends Request {

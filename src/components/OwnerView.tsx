@@ -45,7 +45,9 @@ export const OwnerView: React.FC = () => {
   const {
     firebaseUser,
     isGoogleAdmin,
+    googleAuthError,
     signInGoogle,
+    signInGoogleRedirect,
     ownerPinToken,
     ownerPinStatus,
     setupOwnerPin,
@@ -236,12 +238,38 @@ export const OwnerView: React.FC = () => {
               PIN-koden kontrolleras alltid säkert på servern.
             </p>
           </div>
+          {googleAuthError && (
+            <div className="bg-red-50 border border-red-200 text-[#DC2626] rounded-xl px-3.5 py-2.5 text-xs text-left space-y-2">
+              <p>{googleAuthError.message}</p>
+              {googleAuthError.code === 'auth/unauthorized-domain' && googleAuthError.hostname && (
+                <div className="bg-white border border-red-200 rounded-lg px-2.5 py-1.5 font-mono text-[11px] text-[#0B1220] select-all break-all">
+                  {googleAuthError.hostname}
+                </div>
+              )}
+              {googleAuthError.canUseRedirect && (
+                <button
+                  type="button"
+                  onClick={() => signInGoogleRedirect()}
+                  className="text-[#0052CC] font-semibold underline cursor-pointer"
+                >
+                  Fortsätt med omdirigering istället (Edge/mobil)
+                </button>
+              )}
+            </div>
+          )}
           <button
             type="button"
             onClick={signInGoogle}
             className="w-full h-12 rounded-xl bg-[#0052CC] text-white text-sm font-semibold hover:bg-[#003E99] transition-colors cursor-pointer"
           >
             Logga in med Google
+          </button>
+          <button
+            type="button"
+            onClick={() => signInGoogleRedirect()}
+            className="w-full h-10 rounded-xl border border-slate-300 text-xs font-semibold text-[#0B1220] hover:border-[#0052CC] hover:text-[#0052CC] transition-colors cursor-pointer"
+          >
+            Problem med popup? Logga in via omdirigering
           </button>
         </div>
       </div>

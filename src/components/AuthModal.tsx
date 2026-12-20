@@ -16,7 +16,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, onNavigate 
     hasAccountCode,
     accountSessionToken,
     codeVerifiedEmail,
+    googleAuthError,
+    clearGoogleAuthError,
     signInGoogle,
+    signInGoogleRedirect,
     setupAccountCode,
     verifyAccountCode,
     logoutAll,
@@ -242,6 +245,31 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, onNavigate 
               >
                 Bekräfta med Google ({codeVerifiedEmail})
               </button>
+              {googleAuthError && (
+                <div className="bg-red-50 border border-red-200 text-[#DC2626] rounded-xl px-3.5 py-2.5 text-xs space-y-2">
+                  <p>{googleAuthError.message}</p>
+                  {googleAuthError.canUseRedirect && (
+                    <button
+                      type="button"
+                      onClick={() => signInGoogleRedirect()}
+                      className="text-[#0052CC] font-semibold underline cursor-pointer"
+                    >
+                      Fortsätt med omdirigering istället (Edge/mobil)
+                    </button>
+                  )}
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  clearGoogleAuthError();
+                  signInGoogleRedirect();
+                }}
+                disabled={busy}
+                className="w-full text-xs text-slate-600 hover:text-[#0052CC] underline cursor-pointer"
+              >
+                Fungerar inte popup-fönstret? Använd omdirigering
+              </button>
             </div>
           )}
 
@@ -333,6 +361,25 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, onNavigate 
                   <p className="text-sm text-slate-600 leading-relaxed">
                     Skapa ditt POSTPOSTEN-konto säkert med Google. Direkt efteråt får du välja din personliga kod som du sedan loggar in med.
                   </p>
+                  {googleAuthError && (
+                    <div className="bg-red-50 border border-red-200 text-[#DC2626] rounded-xl px-3.5 py-2.5 text-xs space-y-2">
+                      <p>{googleAuthError.message}</p>
+                      {googleAuthError.code === 'auth/unauthorized-domain' && googleAuthError.hostname && (
+                        <div className="bg-white border border-red-200 rounded-lg px-2.5 py-1.5 font-mono text-[11px] text-[#0B1220] select-all break-all">
+                          {googleAuthError.hostname}
+                        </div>
+                      )}
+                      {googleAuthError.canUseRedirect && (
+                        <button
+                          type="button"
+                          onClick={() => signInGoogleRedirect()}
+                          className="text-[#0052CC] font-semibold underline cursor-pointer"
+                        >
+                          Fortsätt med omdirigering istället (Edge/mobil)
+                        </button>
+                      )}
+                    </div>
+                  )}
                   <button
                     type="button"
                     onClick={handleGoogleCreate}
@@ -358,6 +405,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, onNavigate 
                       />
                     </svg>
                     {busy ? 'Ansluter till Google...' : 'Skapa konto med Google'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearGoogleAuthError();
+                      signInGoogleRedirect();
+                    }}
+                    disabled={busy}
+                    className="w-full h-10 rounded-xl border border-slate-300 text-xs font-semibold text-[#0B1220] hover:border-[#0052CC] hover:text-[#0052CC] transition-colors cursor-pointer"
+                  >
+                    Problem med popup? Logga in via omdirigering (Edge/Chrome)
                   </button>
                   <p className="text-center text-xs text-slate-500">
                     Har du redan ett konto och en kod?{' '}
