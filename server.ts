@@ -1233,6 +1233,271 @@ app.post('/api/parcels/notify-recipient', requireGoogleUser, async (req: AuthedR
   }
 });
 
+// 6b. Owner-only Brevo diagnostics (reads account credits, verified senders, and real delivery events — never returns secrets)
+app.get('/api/owner/email-diagnostics', requireGoogleUser, async (req: AuthedRequest, res: Response) => {
+  const user = req.firebaseUser!;
+  const token = typeof req.headers['x-owner-session'] === 'string' ? req.headers['x-owner-session'] : undefined;
+  if (!getValidOwnerSession(token, user.uid)) {
+    res.status(401).json({ error: 'Lås upp ägarpanelen först för att se mejldiagnos.' });
+    return;
+  }
+
+  const provider = getActiveEmailProvider();
+  const fromSource =
+    provider === 'smtp' ? process.env.EMAIL_FROM || process.env.SMTP_USER : process.env.EMAIL_FROM;
+  const senderParts = extractEmailParts(fromSource, 'POSTPOSTEN');
+  const fromInfo = inspectFromAddress(fromSource);
+
+  const basePayload = {
+    configured: Boolean(provider),
+    provider,
+    fromEmail: senderParts?.email || null,
+    fromDomain: fromInfo.domain,
+    isConsumerDomain: fromInfo.isConsumerDomain,
+    isSandbox: fromInfo.isSandbox,
+  };
+
+  if (provider !== 'brevo') {
+    res.json(basePayload);
+    return;
+  }
+
+  const brevoKey = process.env.BREVO_API_KEY!.trim().replace(/^["']|["']$/g, '');
+  if (brevoKey.startsWith('xsmtpsib-')) {
+    res.json({
+      ...basePayload,
+      brevo: {
+        keyValid: false,
+        keyError:
+          'Du använder en SMTP-nyckel (xsmtpsib-...). Skapa en API-nyckel som börjar med xkeysib- under API Keys i Brevo.',
+        credits: null,
+        sendersLoaded: false,
+        senderMatched: false,
+        senderActive: false,
+        senders: [],
+        eventsLoaded: false,
+        events: [],
+      },
+    });
+    return;
+  }
+
+  const headers = {
+    accept: 'application/json',
+    'api-key': brevoKey,
+  };
+
+  let keyValid = false;
+  let keyError: string | undefined;
+  let accountEmail: string | undefined;
+  let planType: string | undefined;
+  let credits: number | null = null;
+
+  let sendersLoaded = false;
+  let sendersError: string | undefined;
+  let senders: { email: string; name: string; active: boolean }[] = [];
+  let senderMatched = false;
+  let senderActive = false;
+
+  let eventsLoaded = false;
+  let eventsError: string | undefined;
+  let events: { date: string; email: string; event: string; subject: string; reason?: string }[] = [];
+
+  try {
+    const [accRes, sndRes, evtRes] = await Promise.all([
+      fetch('https://api.brevo.com/v3/account', { headers }),
+      fetch('https://api.brevo.com/v3/senders', { headers }),
+      fetch('https://api.brevo.com/v3/smtp/statistics/events?limit=20&sort=desc', { headers }),
+    ]);
+
+    if (accRes.ok) {
+      keyValid = true;
+      const accData = (await accRes.json().catch(() => ({}))) as {
+        email?: string;
+        plan?: { type?: string; credits?: number; creditsType?: string }[];
+      };
+      accountEmail = typeof accData.email === 'string' ? accData.email : undefined;
+      if (Array.isArray(accData.plan) && accData.plan.length > 0) {
+        const emailPlan =
+          accData.plan.find((p) => p.creditsType === 'sendLimit') || accData.plan[0];
+        planType = emailPlan?.type;
+        credits = typeof emailPlan?.credits === 'number' ? emailPlan.credits : null;
+      }
+    } else {
+      const errText = await accRes.text().catch(() => '');
+      keyValid = false;
+      try {
+        const parsed = JSON.parse(errText) as { message?: string };
+        keyError = parsed.message || `Brevo svarade med HTTP ${accRes.status}.`;
+      } catch {
+        keyError = `Brevo svarade med HTTP ${accRes.status}.`;
+      }
+    }
+
+    if (sndRes.ok) {
+      sendersLoaded = true;
+      const sndData = (await sndRes.json().catch(() => ({}))) as {
+        senders?: { email?: string; name?: string; active?: boolean }[];
+      };
+      senders = Array.isArray(sndData.senders)
+        ? sndData.senders
+            .filter((s) => typeof s.email === 'string')
+            .map((s) => ({
+              email: String(s.email),
+              name: String(s.name || ''),
+              active: Boolean(s.active),
+            }))
+        : [];
+      const needle = (senderParts?.email || '').toLowerCase();
+      const match = needle ? senders.find((s) => s.email.toLowerCase() === needle) : undefined;
+      senderMatched = Boolean(match);
+      senderActive = Boolean(match?.active);
+    } else {
+      sendersError = `Kunde inte läsa avsändare (HTTP ${sndRes.status}).`;
+    }
+
+    if (evtRes.ok) {
+      eventsLoaded = true;
+      const evtData = (await evtRes.json().catch(() => ({}))) as {
+        events?: {
+          date?: string;
+          email?: string;
+          event?: string;
+          subject?: string;
+          reason?: string;
+        }[];
+      };
+      events = Array.isArray(evtData.events)
+        ? evtData.events.slice(0, 20).map((ev) => ({
+            date: String(ev.date || ''),
+            email: String(ev.email || ''),
+            event: String(ev.event || ''),
+            subject: String(ev.subject || ''),
+            reason: typeof ev.reason === 'string' && ev.reason.trim() ? ev.reason.trim() : undefined,
+          }))
+        : [];
+    } else {
+      eventsError = `Kunde inte läsa leveransloggar (HTTP ${evtRes.status}).`;
+    }
+  } catch (err) {
+    keyError = err instanceof Error ? err.message : 'Kunde inte nå Brevo.';
+  }
+
+  res.json({
+    ...basePayload,
+    brevo: {
+      keyValid,
+      keyError,
+      accountEmail,
+      planType,
+      credits,
+      sendersLoaded,
+      sendersError,
+      senderMatched,
+      senderActive,
+      senders,
+      eventsLoaded,
+      eventsError,
+      events,
+    },
+  });
+});
+
+const testEmailSchema = z.object({
+  to: z.string().trim().email('Ange en giltig e-postadress.').max(180),
+});
+
+app.post('/api/owner/email-test', requireGoogleUser, async (req: AuthedRequest, res: Response) => {
+  const user = req.firebaseUser!;
+  const token = typeof req.headers['x-owner-session'] === 'string' ? req.headers['x-owner-session'] : undefined;
+  if (!getValidOwnerSession(token, user.uid)) {
+    res.status(401).json({ error: 'Lås upp ägarpanelen först för att skicka testmejl.' });
+    return;
+  }
+
+  const parsed = testEmailSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Ogiltig e-postadress.' });
+    return;
+  }
+
+  const toEmail = parsed.data.to;
+  const provider = getActiveEmailProvider();
+  if (provider !== 'brevo') {
+    res.json({
+      ok: true,
+      sent: false,
+      message: provider
+        ? `Testmejlknappen stöder just nu Brevo (aktiv tjänst: ${provider}).`
+        : 'Ingen mejltjänst är konfigurerad på servern.',
+    });
+    return;
+  }
+
+  const brevoKey = process.env.BREVO_API_KEY!.trim().replace(/^["']|["']$/g, '');
+  const sender = extractEmailParts(process.env.EMAIL_FROM || process.env.SMTP_USER, 'POSTPOSTEN');
+  if (!sender) {
+    res.json({
+      ok: true,
+      sent: false,
+      message: 'EMAIL_FROM saknas i serverinställningarna.',
+    });
+    return;
+  }
+
+  try {
+    const resp = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        accept: 'application/json',
+        'api-key': brevoKey,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        sender: { name: sender.name, email: sender.email },
+        replyTo: { name: sender.name, email: sender.email },
+        to: [{ email: toEmail }],
+        subject: `Testmejl från POSTPOSTEN (${new Date().toLocaleTimeString('sv-SE')})`,
+        textContent: `Detta är ett testmejl från POSTPOSTEN skickat via Brevo.\nAvsändare: ${sender.email}\nTid: ${new Date().toLocaleString('sv-SE')}`,
+        htmlContent: `<p>Detta är ett <strong>testmejl från POSTPOSTEN</strong> skickat via Brevo.</p><p>Avsändare: ${escapeEmailHtml(sender.email)}<br/>Tid: ${escapeEmailHtml(new Date().toLocaleString('sv-SE'))}</p>`,
+      }),
+    });
+
+    if (!resp.ok) {
+      const errBody = await resp.text().catch(() => '');
+      let msg = `HTTP ${resp.status}`;
+      try {
+        const j = JSON.parse(errBody) as { message?: string };
+        if (j.message) msg = j.message;
+      } catch {
+        if (errBody) msg = errBody.slice(0, 180);
+      }
+      res.json({
+        ok: true,
+        sent: false,
+        statusCode: resp.status,
+        message: `Brevo nekade testmejlet (${resp.status}): ${msg}`,
+      });
+      return;
+    }
+
+    const data = (await resp.json().catch(() => ({}))) as { messageId?: string };
+    res.json({
+      ok: true,
+      sent: true,
+      statusCode: resp.status,
+      providerId: data.messageId,
+      message: `Brevo tog emot testmejlet till ${toEmail}. Vänta några sekunder och titta i tabellen "Senaste händelser direkt från Brevo" nedan för att se om det blev levererat, fördröjt eller blockerat.`,
+    });
+  } catch (err) {
+    res.json({
+      ok: true,
+      sent: false,
+      message: err instanceof Error ? `Kunde inte nå Brevo: ${err.message}` : 'Kunde inte nå Brevo.',
+    });
+  }
+});
+
 // 7. Server-side AI Help Chat powered by Gemini Interactions API (gemini-helium)
 const CHAT_SYSTEM_INSTRUCTION = `Du är POSTPOSTENs hjälpsamma AI-assistent på svenska.
 Svara alltid kortfattat, tydligt, trevligt och på naturlig svenska (gärna 2–5 meningar eller korta punktlistor).

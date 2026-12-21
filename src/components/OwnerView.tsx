@@ -24,6 +24,7 @@ import {
   Flower2,
   Sun,
   Flame,
+  Mail,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -37,6 +38,7 @@ import {
 import { usePostposten } from '../context/PostpostenContext';
 import { SwedenMap } from './SwedenMap';
 import { ShippingLabelModal } from './ShippingLabelModal';
+import { OwnerEmailPanel } from './OwnerEmailPanel';
 import {
   AgentStatus,
   PACKAGE_STATUSES,
@@ -51,7 +53,7 @@ import {
   statusColorClass,
 } from '../types/postposten';
 
-type OwnerTab = 'overview' | 'map' | 'packages' | 'people' | 'agents' | 'themes' | 'logs';
+type OwnerTab = 'overview' | 'map' | 'packages' | 'people' | 'agents' | 'themes' | 'email' | 'logs';
 
 export const OwnerView: React.FC = () => {
   const {
@@ -444,6 +446,7 @@ export const OwnerView: React.FC = () => {
             { id: 'people', label: 'Chaufförer & kunder', icon: Truck },
             { id: 'agents', label: `Ombud (${ownerApplications.filter((a) => a.status === 'Ny ansökan').length} nya)`, icon: Store },
             { id: 'themes', label: 'Teman', icon: Palette },
+            { id: 'email', label: 'Mejl & Brevo', icon: Mail },
             { id: 'logs', label: 'Aktivitetslogg', icon: History },
           ] as { id: OwnerTab; label: string; icon: React.ElementType }[]
         ).map((t) => {
@@ -1520,6 +1523,15 @@ export const OwnerView: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {/* EMAIL & BREVO DIAGNOSTICS TAB */}
+      {tab === 'email' && ownerPinToken && firebaseUser && (
+        <OwnerEmailPanel
+          getIdToken={() => firebaseUser.getIdToken()}
+          ownerPinToken={ownerPinToken}
+          defaultTestEmail={firebaseUser.email || ''}
+        />
       )}
 
       {/* Add Manual Parcel Modal */}
