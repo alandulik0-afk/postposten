@@ -714,10 +714,13 @@ const notifyRecipientSchema = z.object({
   originCity: z.string().trim().min(1).max(100),
   destinationCity: z.string().trim().min(1).max(100),
   serviceType: z.enum(['Standard', 'Express', 'Ombudspaket', 'Hemleverans']).optional(),
+  website: z.string().max(120).optional(),
 });
 
 const emailRateLimits = new Map<string, { count: number; resetAt: number }>();
+const ipEmailRateLimits = new Map<string, { count: number; resetAt: number }>();
 const EMAIL_MAX_PER_WINDOW = 15;
+const IP_EMAIL_MAX_PER_WINDOW = 25;
 const EMAIL_WINDOW_MS = 10 * 60 * 1000;
 
 function checkEmailRateLimit(uid: string): boolean {
@@ -728,6 +731,21 @@ function checkEmailRateLimit(uid: string): boolean {
     return true;
   }
   if (entry.count >= EMAIL_MAX_PER_WINDOW) {
+    return false;
+  }
+  entry.count += 1;
+  return true;
+}
+
+function checkIpEmailRateLimit(ip: string): boolean {
+  const key = ip || 'unknown';
+  const now = Date.now();
+  const entry = ipEmailRateLimits.get(key);
+  if (!entry || now > entry.resetAt) {
+    ipEmailRateLimits.set(key, { count: 1, resetAt: now + EMAIL_WINDOW_MS });
+    return true;
+  }
+  if (entry.count >= IP_EMAIL_MAX_PER_WINDOW) {
     return false;
   }
   entry.count += 1;
@@ -832,7 +850,8 @@ app.get('/api/email/status', (_req: Request, res: Response) => {
 
 app.post('/api/parcels/notify-recipient', requireGoogleUser, async (req: AuthedRequest, res: Response) => {
   const user = req.firebaseUser!;
-  if (!checkEmailRateLimit(user.uid)) {
+  const clientIp = (req.ip || req.socket.remoteAddress || 'unknown').toString();
+  if (!checkEmailRateLimit(user.uid) || !checkIpEmailRateLimit(clientIp)) {
     res.status(429).json({
       error: 'För många e-postutskick på kort tid. Vänta en stund och försök igen.',
     });
@@ -846,6 +865,10 @@ app.post('/api/parcels/notify-recipient', requireGoogleUser, async (req: AuthedR
   }
 
   const data = parsed.data;
+  if (data.website && data.website.trim().length > 0) {
+    res.status(400).json({ error: 'Begäran blockerades av anti-bot-skyddet.' });
+    return;
+  }
   const baseUrl = resolveAppBaseUrl(req);
   const trackingUrl = `${baseUrl}/?spara=${encodeURIComponent(data.trackingNumber)}`;
   const subject = `Ditt paket från ${data.senderName} är på väg (${data.trackingNumber})`;
@@ -984,6 +1007,7 @@ app.post('/api/parcels/notify-recipient', requireGoogleUser, async (req: AuthedR
         },
         body: JSON.stringify({
           sender: { name: sender.name, email: sender.email },
+          replyTo: { name: sender.name, email: sender.email },
           to: [{ email: data.recipientEmail, name: data.recipientName }],
           subject,
           htmlContent: htmlBody,
@@ -1028,16 +1052,22 @@ app.post('/api/parcels/notify-recipient', requireGoogleUser, async (req: AuthedR
         return;
       }
       const brevoJson = (await brevoResp.json().catch(() => ({}))) as { messageId?: string };
+      const brevoFromInfo = inspectFromAddress(sender.email);
+      const deliveryWarning = brevoFromInfo.isConsumerDomain;
+      const honestMessage = deliveryWarning
+        ? `Brevo tog emot mejlet till ${data.recipientEmail}, men eftersom avsändaren använder ${brevoFromInfo.domain} (inte en egen verifierad domän) hamnar det ofta i Skräppost / Uppdateringar eller stoppas av mottagaren. Be mottagaren titta i skräppost och kontrollera Brevo → Transactional → Logs för exakt status.`
+        : `Brevo tog emot mejlet till ${data.recipientEmail}. Det garanterar inte inkorgsleverans — kontrollera Brevo → Transactional → Logs eller be mottagaren titta i Skräppost / Uppdateringar om det saknas.`;
       res.json({
         ok: true,
         sent: true,
         configured: true,
         provider: 'brevo',
+        deliveryWarning,
         trackingUrl,
         subject,
         mailtoUrl,
         providerId: brevoJson.messageId,
-        message: `Spårningslänken har skickats till ${data.recipientEmail}.`,
+        message: honestMessage,
       });
       return;
     } catch (err) {

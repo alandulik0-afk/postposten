@@ -14,6 +14,7 @@ import { AuthModal } from './components/AuthModal';
 import { AiHelpChat } from './components/AiHelpChat';
 import { BrandLogo } from './components/BrandLogo';
 import { ThemeBanner, ThemeEffects } from './components/ThemeEffects';
+import { CookieConsent } from './components/CookieConsent';
 import { PageRoute, ParcelRecord, normalizeTrackingNumber } from './types/postposten';
 import { useOnlineStatus } from './hooks/usePWAInstall';
 
@@ -22,6 +23,7 @@ const PostpostenShell: React.FC = () => {
   const [trackingQuery, setTrackingQuery] = useState('');
   const [returnSourceParcel, setReturnSourceParcel] = useState<ParcelRecord | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
+  const [cookieOpen, setCookieOpen] = useState(false);
   const { toast, clearToast, needsCodeSetup } = usePostposten();
   const isOnline = useOnlineStatus();
 
@@ -109,12 +111,24 @@ const PostpostenShell: React.FC = () => {
             <button type="button" onClick={() => navigate('agents')} className="hover:text-white cursor-pointer">Paketombud</button>
             <button type="button" onClick={() => navigate('driver')} className="hover:text-white cursor-pointer">Chaufför</button>
             <button type="button" onClick={() => navigate('owner')} className="hover:text-white cursor-pointer">Ägarpanel</button>
+            <button type="button" onClick={() => setCookieOpen(true)} className="hover:text-white underline underline-offset-2 cursor-pointer">Cookie-inställningar</button>
           </div>
         </div>
       </footer>
 
+      <div className="md:hidden pb-20 pt-2 px-4 text-center">
+        <button
+          type="button"
+          onClick={() => setCookieOpen(true)}
+          className="text-xs font-medium text-slate-500 hover:text-[#0B1220] underline underline-offset-2 cursor-pointer"
+        >
+          Cookie-inställningar
+        </button>
+      </div>
+
       <AuthModal open={authOpen} onClose={() => setAuthOpen(false)} onNavigate={navigate} />
       <AiHelpChat />
+      <CookieConsent forceOpen={cookieOpen} onCloseForce={() => setCookieOpen(false)} />
 
       {!isOnline && (
         <div className="fixed bottom-20 md:bottom-6 left-4 z-50 bg-amber-600 text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-lg inline-flex items-center gap-2">

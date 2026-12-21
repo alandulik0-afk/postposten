@@ -73,7 +73,8 @@
 
 @media print {
   .pp-theme-effects,
-  .pp-theme-banner {
+  .pp-theme-banner,
+  .pp-cookie-banner {
     display: none !important;
   }
 

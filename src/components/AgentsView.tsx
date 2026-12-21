@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Store, MapPin, Clock, CheckCircle2, Send } from 'lucide-react';
 import { usePostposten } from '../context/PostpostenContext';
 import { SwedenMap } from './SwedenMap';
+import { HumanCheck } from './HumanCheck';
 
 interface AgentsViewProps {
   onOpenAuth: () => void;
@@ -25,6 +26,9 @@ export const AgentsView: React.FC<AgentsViewProps> = ({ onOpenAuth }) => {
   const [motivation, setMotivation] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [humanVerified, setHumanVerified] = useState(false);
+  const [honeypot, setHoneypot] = useState('');
+  const [botError, setBotError] = useState<string | null>(null);
 
   const canSubmit = Boolean(firebaseUser && accountUnlocked);
 
@@ -34,6 +38,15 @@ export const AgentsView: React.FC<AgentsViewProps> = ({ onOpenAuth }) => {
       onOpenAuth();
       return;
     }
+    if (honeypot.trim()) {
+      setBotError('Ansökan blockerades av anti-bot-skyddet.');
+      return;
+    }
+    if (!humanVerified) {
+      setBotError('Bekräfta att du inte är en robot innan du skickar ansökan.');
+      return;
+    }
+    setBotError(null);
     setSubmitting(true);
     try {
       await submitAgentApplication({
@@ -50,6 +63,8 @@ export const AgentsView: React.FC<AgentsViewProps> = ({ onOpenAuth }) => {
         spaceDescription,
         motivation,
       });
+      setHumanVerified(false);
+      setHoneypot('');
       setSubmitted(true);
     } finally {
       setSubmitting(false);
@@ -312,9 +327,26 @@ export const AgentsView: React.FC<AgentsViewProps> = ({ onOpenAuth }) => {
             />
           </label>
 
+          <HumanCheck
+            verified={humanVerified}
+            onVerifyChange={(ok) => {
+              setHumanVerified(ok);
+              if (ok) setBotError(null);
+            }}
+            honeypotValue={honeypot}
+            onHoneypotChange={setHoneypot}
+            idPrefix="agent-apply"
+          />
+
+          {botError && (
+            <div className="bg-red-50 border border-red-200 text-[#DC2626] rounded-xl px-4 py-3 text-sm">
+              {botError}
+            </div>
+          )}
+
           <button
             type="submit"
-            disabled={submitting || !canSubmit}
+            disabled={submitting || !canSubmit || !humanVerified}
             className="h-11 px-6 rounded-xl bg-[#0052CC] text-white text-sm font-semibold hover:bg-[#003E99] disabled:opacity-60 inline-flex items-center gap-2 cursor-pointer"
           >
             <Send className="w-4 h-4" />

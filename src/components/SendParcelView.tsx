@@ -3,6 +3,7 @@ import { PackagePlus, CheckCircle2, ArrowRight, AlertCircle, Truck, Zap, Store, 
 import { usePostposten } from '../context/PostpostenContext';
 import { PageRoute, ParcelRecord, ServiceType, ShipmentType } from '../types/postposten';
 import { ShippingLabelModal } from './ShippingLabelModal';
+import { HumanCheck } from './HumanCheck';
 
 const SHIPMENT_OPTIONS: {
   id: ShipmentType;
@@ -116,10 +117,13 @@ export const SendParcelView: React.FC<SendParcelViewProps> = ({
   const [isReturnMode, setIsReturnMode] = useState(false);
   const [returnRefNumber, setReturnRefNumber] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [humanVerified, setHumanVerified] = useState(false);
+  const [honeypot, setHoneypot] = useState('');
   const [emailStatus, setEmailStatus] = useState<{
     loading: boolean;
     sent: boolean;
     configured: boolean;
+    deliveryWarning?: boolean;
     trackingUrl: string;
     mailtoUrl?: string;
     message: string;
@@ -198,6 +202,14 @@ export const SendParcelView: React.FC<SendParcelViewProps> = ({
       setError('Fyll i avsändarens namn, gatuadress, postnummer, ort, e-post och telefonnummer.');
       return;
     }
+    if (honeypot.trim()) {
+      setError('Begäran blockerades av anti-bot-skyddet.');
+      return;
+    }
+    if (!humanVerified) {
+      setError('Bekräfta att du inte är en robot innan du registrerar paketet.');
+      return;
+    }
     setSubmitting(true);
     try {
       const pkg = await createParcel({
@@ -251,11 +263,13 @@ export const SendParcelView: React.FC<SendParcelViewProps> = ({
             originCity: senderCity,
             destinationCity: recipientCity,
             serviceType,
+            website: honeypot,
           }),
         });
         const data = (await resp.json().catch(() => null)) as {
           sent?: boolean;
           configured?: boolean;
+          deliveryWarning?: boolean;
           trackingUrl?: string;
           mailtoUrl?: string;
           message?: string;
@@ -278,12 +292,13 @@ export const SendParcelView: React.FC<SendParcelViewProps> = ({
             loading: false,
             sent: Boolean(data.sent),
             configured: Boolean(data.configured),
+            deliveryWarning: Boolean(data.deliveryWarning),
             trackingUrl: data.trackingUrl || fallbackUrl,
             mailtoUrl: data.mailtoUrl || fallbackMailto,
             message:
               data.message ||
               (data.sent
-                ? `Spårningslänken har skickats till ${recipientEmail.trim()}.`
+                ? `Mejl skickades till mejltjänsten för ${recipientEmail.trim()}. Kontrollera även skräppost.`
                 : 'Skicka spårningslänken manuellt med knapparna nedan.'),
           });
         }
@@ -333,7 +348,7 @@ export const SendParcelView: React.FC<SendParcelViewProps> = ({
           {emailStatus && (
             <div
               className={`text-left rounded-xl border p-4 space-y-3 ${
-                emailStatus.sent
+                emailStatus.sent && !emailStatus.deliveryWarning
                   ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
                   : emailStatus.loading
                     ? 'bg-blue-50/70 border-blue-200 text-[#0B1220]'
@@ -343,7 +358,7 @@ export const SendParcelView: React.FC<SendParcelViewProps> = ({
               <div className="flex items-start gap-2.5 text-sm">
                 <Mail
                   className={`w-4 h-4 mt-0.5 shrink-0 ${
-                    emailStatus.sent
+                    emailStatus.sent && !emailStatus.deliveryWarning
                       ? 'text-emerald-700'
                       : emailStatus.loading
                         ? 'text-[#0052CC]'
@@ -354,9 +369,11 @@ export const SendParcelView: React.FC<SendParcelViewProps> = ({
                   <div className="font-semibold">
                     {emailStatus.loading
                       ? 'Skickar e-post till mottagaren...'
-                      : emailStatus.sent
-                        ? `Mejl skickat till ${created.recipientEmail}`
-                        : `Kunde inte skicka mejl automatiskt till ${created.recipientEmail}`}
+                      : emailStatus.sent && emailStatus.deliveryWarning
+                        ? `Mejl mottaget av mejltjänsten för ${created.recipientEmail} — kontrollera leveransen`
+                        : emailStatus.sent
+                          ? `Mejl skickat till ${created.recipientEmail} (inkorgen garanteras ej)`
+                          : `Kunde inte skicka mejl automatiskt till ${created.recipientEmail}`}
                   </div>
                   <p className="text-xs text-slate-700">{emailStatus.message}</p>
                 </div>
@@ -383,7 +400,7 @@ export const SendParcelView: React.FC<SendParcelViewProps> = ({
                   {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-700" /> : <Copy className="w-3.5 h-3.5" />}
                   {copiedLink ? 'Kopierad!' : 'Kopiera spårningslänk'}
                 </button>
-                {emailStatus.mailtoUrl && !emailStatus.sent && (
+                {emailStatus.mailtoUrl && (!emailStatus.sent || emailStatus.deliveryWarning) && (
                   <a
                     href={emailStatus.mailtoUrl}
                     className="h-9 px-3.5 rounded-lg bg-[#0052CC] text-white text-xs font-semibold hover:bg-[#003E99] inline-flex items-center gap-1.5"
@@ -436,6 +453,8 @@ export const SendParcelView: React.FC<SendParcelViewProps> = ({
                 setRecipientEmail('');
                 setRecipientPhone('');
                 setDescription('');
+                setHumanVerified(false);
+                setHoneypot('');
               }}
               className="h-11 px-5 rounded-xl bg-white border border-slate-300 text-[#0B1220] text-sm font-semibold hover:border-[#0052CC] cursor-pointer"
             >
@@ -799,6 +818,17 @@ export const SendParcelView: React.FC<SendParcelViewProps> = ({
             </div>
           </div>
 
+          <HumanCheck
+            verified={humanVerified}
+            onVerifyChange={(ok) => {
+              setHumanVerified(ok);
+              if (ok) setError(null);
+            }}
+            honeypotValue={honeypot}
+            onHoneypotChange={setHoneypot}
+            idPrefix="send-parcel"
+          />
+
           {error && (
             <div className="bg-red-50 border border-red-200 text-[#DC2626] rounded-xl px-4 py-3 text-sm">
               {error}
@@ -807,11 +837,11 @@ export const SendParcelView: React.FC<SendParcelViewProps> = ({
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2 border-t border-slate-100">
             <p className="text-xs text-slate-500">
-              Betalning och extern fraktsedels-API kräver integration innan skarpa paket kan skickas.
+              Skyddat med anti-bot-kontroll. Betalning och extern fraktsedels-API kräver integration innan skarpa paket kan skickas.
             </p>
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || !humanVerified}
               className="h-12 px-7 rounded-xl bg-[#0052CC] text-white text-sm font-semibold hover:bg-[#003E99] disabled:opacity-60 inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <PackagePlus className="w-4 h-4" />
