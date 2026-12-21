@@ -16,6 +16,7 @@ import {
   Search,
   AlertTriangle,
   Printer,
+  Trash2,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -36,6 +37,7 @@ import {
   ParcelRecord,
   PositionSource,
   ServiceType,
+  ShipmentType,
   formatDateSv,
   statusColorClass,
 } from '../types/postposten';
@@ -67,6 +69,9 @@ export const OwnerView: React.FC = () => {
     updateParcelDetails,
     approveOrRejectParcel,
     assignDriverToParcel,
+    assignParcelToCustomer,
+    assignParcelToCustomerByTracking,
+    deleteParcel,
     recordManualPosition,
     updateApplicationStatus,
     addAgentManual,
@@ -115,7 +120,14 @@ export const OwnerView: React.FC = () => {
   const [newRecCity, setNewRecCity] = useState('Göteborg');
   const [newWeight, setNewWeight] = useState('2.0');
   const [newService, setNewService] = useState<ServiceType>('Standard');
+  const [newShipmentType, setNewShipmentType] = useState<ShipmentType>('Paket');
+  const [newCustomerId, setNewCustomerId] = useState('');
   const [newDriverId, setNewDriverId] = useState('');
+  const [confirmDeletePkgId, setConfirmDeletePkgId] = useState<string | null>(null);
+  const [linkCustomerUid, setLinkCustomerUid] = useState<string | null>(null);
+  const [linkTrackingInput, setLinkTrackingInput] = useState('');
+  const [linkTrackingError, setLinkTrackingError] = useState<string | null>(null);
+  const [linkTrackingBusy, setLinkTrackingBusy] = useState(false);
 
   // Add driver state
   const [drvName, setDrvName] = useState('');
@@ -754,6 +766,7 @@ export const OwnerView: React.FC = () => {
                     </div>
                     <div className="text-xs text-slate-500">
                       {selectedPkg.senderName} → {selectedPkg.recipientName}
+                      {selectedPkg.shipmentType ? ` · ${selectedPkg.shipmentType}` : ''}
                     </div>
                     {(selectedPkg.recipientEmail || selectedPkg.recipientPhone || selectedPkg.senderEmail || selectedPkg.senderPhone) && (
                       <div className="text-[11px] text-slate-500 mt-1 space-y-0.5">
@@ -803,6 +816,29 @@ export const OwnerView: React.FC = () => {
                     </button>
                   </div>
                 )}
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-slate-600">Koppla till kundkonto</span>
+                  <select
+                    value={selectedPkg.customerId || ''}
+                    onChange={(e) => {
+                      const customer = ownerUsers.find((u) => u.uid === e.target.value);
+                      if (customer) assignParcelToCustomer(selectedPkg, customer);
+                    }}
+                    className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm"
+                  >
+                    <option value={selectedPkg.customerId}>
+                      {selectedPkg.customerEmail || selectedPkg.customerId}
+                    </option>
+                    {ownerUsers
+                      .filter((u) => u.uid !== selectedPkg.customerId)
+                      .map((u) => (
+                        <option key={u.uid} value={u.uid}>
+                          {u.name} ({u.email})
+                        </option>
+                      ))}
+                  </select>
+                </label>
 
                 <label className="block space-y-1">
                   <span className="text-xs font-medium text-slate-600">Tilldela / byt chaufför</span>
@@ -908,6 +944,46 @@ export const OwnerView: React.FC = () => {
                     Spara ändringar
                   </button>
                 </div>
+
+                {/* Delete parcel (in-page two-step confirmation) */}
+                <div className="pt-3 border-t border-slate-100">
+                  {confirmDeletePkgId === selectedPkg.id ? (
+                    <div className="bg-red-50 border border-red-200 rounded-xl p-3 space-y-2">
+                      <p className="text-xs font-medium text-[#DC2626]">
+                        Ta bort <strong>{selectedPkg.trackingNumber}</strong> permanent?
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await deleteParcel(selectedPkg);
+                            setConfirmDeletePkgId(null);
+                            setSelectedPkgId(null);
+                          }}
+                          className="flex-1 h-8 rounded-lg bg-[#DC2626] text-white text-xs font-semibold hover:bg-red-700 cursor-pointer"
+                        >
+                          Ja, ta bort
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeletePkgId(null)}
+                          className="flex-1 h-8 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-slate-700 cursor-pointer"
+                        >
+                          Avbryt
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeletePkgId(selectedPkg.id)}
+                      className="w-full h-9 rounded-lg border border-red-200 text-xs font-semibold text-[#DC2626] hover:bg-red-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Ta bort paket
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </div>
@@ -973,14 +1049,91 @@ export const OwnerView: React.FC = () => {
           </div>
 
           <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-6 space-y-3">
-            <h2 className="text-base font-bold text-[#0B1220]">Registrerade konton ({ownerUsers.length})</h2>
+            <div>
+              <h2 className="text-base font-bold text-[#0B1220]">Registrerade konton ({ownerUsers.length})</h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Välj ett konto och skriv in spårningsnummer för att lägga in ett paket i kundkontot.
+              </p>
+            </div>
             <div className="divide-y divide-slate-100">
-              {ownerUsers.map((u) => (
-                <div key={u.uid} className="py-3 text-sm">
-                  <div className="font-semibold text-[#0B1220]">{u.name}</div>
-                  <div className="text-xs text-slate-500">{u.email} · Roll: {u.role}</div>
-                </div>
-              ))}
+              {ownerUsers.map((u) => {
+                const isLinking = linkCustomerUid === u.uid;
+                return (
+                  <div key={u.uid} className="py-3 space-y-2 text-sm">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[#0B1220] truncate">{u.name}</div>
+                        <div className="text-xs text-slate-500 truncate">{u.email} · Roll: {u.role}</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLinkCustomerUid(isLinking ? null : u.uid);
+                          setLinkTrackingInput('');
+                          setLinkTrackingError(null);
+                        }}
+                        className="h-8 px-2.5 rounded-lg border border-slate-300 text-xs font-semibold text-[#0B1220] hover:border-[#0052CC] hover:text-[#0052CC] inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        {isLinking ? 'Avbryt' : 'Lägg till paket'}
+                      </button>
+                    </div>
+                    {isLinking && (
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          setLinkTrackingError(null);
+                          if (!linkTrackingInput.trim()) {
+                            setLinkTrackingError('Skriv in ett spårningsnummer.');
+                            return;
+                          }
+                          setLinkTrackingBusy(true);
+                          try {
+                            const res = await assignParcelToCustomerByTracking(linkTrackingInput, u);
+                            if (!res.ok) {
+                              setLinkTrackingError(res.error || 'Kunde inte lägga till paketet.');
+                            } else {
+                              setLinkTrackingInput('');
+                              setLinkCustomerUid(null);
+                            }
+                          } finally {
+                            setLinkTrackingBusy(false);
+                          }
+                        }}
+                        className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 space-y-2"
+                      >
+                        <label className="block space-y-1">
+                          <span className="text-[11px] font-medium text-slate-600">
+                            Spårningsnummer som ska läggas in i {u.email}
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <input
+                              required
+                              value={linkTrackingInput}
+                              onChange={(e) => {
+                                setLinkTrackingInput(e.target.value);
+                                if (linkTrackingError) setLinkTrackingError(null);
+                              }}
+                              placeholder="PP-SE-2026-12345"
+                              className="flex-1 min-w-0 h-9 px-3 rounded-lg bg-white border border-slate-300 text-xs font-mono uppercase placeholder:normal-case focus:outline-none focus:ring-2 focus:ring-[#0052CC]/30 focus:border-[#0052CC]"
+                            />
+                            <button
+                              type="submit"
+                              disabled={linkTrackingBusy}
+                              className="h-9 px-3 rounded-lg bg-[#0052CC] text-white text-xs font-semibold hover:bg-[#003E99] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
+                            >
+                              {linkTrackingBusy ? 'Lägger till...' : 'Lägg till'}
+                            </button>
+                          </div>
+                        </label>
+                        {linkTrackingError && (
+                          <p className="text-[11px] text-[#DC2626]">{linkTrackingError}</p>
+                        )}
+                      </form>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -1161,6 +1314,7 @@ export const OwnerView: React.FC = () => {
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
+                const targetCustomer = ownerUsers.find((u) => u.uid === newCustomerId);
                 await createParcel(
                   {
                     senderName: newSenderName,
@@ -1171,9 +1325,12 @@ export const OwnerView: React.FC = () => {
                     recipientCity: newRecCity,
                     weightKg: Number(newWeight) || 1,
                     serviceType: newService,
+                    shipmentType: newShipmentType,
                     status: 'Godkänt',
                     approvalStatus: 'Godkänd',
                     assignedDriverId: newDriverId || undefined,
+                    customerId: targetCustomer?.uid,
+                    customerEmail: targetCustomer?.email,
                   },
                   true
                 );
@@ -1182,6 +1339,7 @@ export const OwnerView: React.FC = () => {
                 setNewSenderAddress('');
                 setNewRecName('');
                 setNewRecAddress('');
+                setNewCustomerId('');
               }}
               className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm"
             >
@@ -1192,11 +1350,24 @@ export const OwnerView: React.FC = () => {
               <input required type="text" value={newRecCity} onChange={(e) => setNewRecCity(e.target.value)} placeholder="Mottagarort *" className="h-10 px-3 rounded-lg border border-slate-300" />
               <input required value={newRecAddress} onChange={(e) => setNewRecAddress(e.target.value)} placeholder="Leveransadress *" className="h-10 px-3 rounded-lg border border-slate-300 sm:col-span-2" />
               <input type="number" step="0.1" value={newWeight} onChange={(e) => setNewWeight(e.target.value)} placeholder="Vikt kg" className="h-10 px-3 rounded-lg border border-slate-300" />
-              <select value={newService} onChange={(e) => setNewService(e.target.value as ServiceType)} className="h-10 px-3 rounded-lg border border-slate-300 bg-white">
+              <select value={newShipmentType} onChange={(e) => setNewShipmentType(e.target.value as ShipmentType)} className="h-10 px-3 rounded-lg border border-slate-300 bg-white">
+                <option value="Brev">Brev</option>
+                <option value="Prioritet brev">Prioritet brev</option>
+                <option value="Paket">Paket</option>
+              </select>
+              <select value={newService} onChange={(e) => setNewService(e.target.value as ServiceType)} className="h-10 px-3 rounded-lg border border-slate-300 bg-white sm:col-span-2">
                 <option value="Standard">Standard</option>
                 <option value="Express">Express</option>
                 <option value="Ombudspaket">Ombudspaket</option>
                 <option value="Hemleverans">Hemleverans</option>
+              </select>
+              <select value={newCustomerId} onChange={(e) => setNewCustomerId(e.target.value)} className="h-10 px-3 rounded-lg border border-slate-300 bg-white sm:col-span-2">
+                <option value="">Koppla till kundkonto (valfritt)</option>
+                {ownerUsers.map((u) => (
+                  <option key={u.uid} value={u.uid}>
+                    {u.name} ({u.email})
+                  </option>
+                ))}
               </select>
               <select value={newDriverId} onChange={(e) => setNewDriverId(e.target.value)} className="h-10 px-3 rounded-lg border border-slate-300 bg-white sm:col-span-2">
                 <option value="">Tilldela chaufför (valfritt)</option>

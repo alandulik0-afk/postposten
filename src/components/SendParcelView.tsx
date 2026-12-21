@@ -1,8 +1,34 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { PackagePlus, CheckCircle2, ArrowRight, AlertCircle, Truck, Zap, Store, Home, Mail, Copy, Check, Printer, RotateCcw } from 'lucide-react';
+import { PackagePlus, CheckCircle2, ArrowRight, AlertCircle, Truck, Zap, Store, Home, Mail, Copy, Check, Printer, RotateCcw, Package } from 'lucide-react';
 import { usePostposten } from '../context/PostpostenContext';
-import { PageRoute, ParcelRecord, ServiceType } from '../types/postposten';
+import { PageRoute, ParcelRecord, ServiceType, ShipmentType } from '../types/postposten';
 import { ShippingLabelModal } from './ShippingLabelModal';
+
+const SHIPMENT_OPTIONS: {
+  id: ShipmentType;
+  title: string;
+  subtitle: string;
+  icon: React.ElementType;
+}[] = [
+  {
+    id: 'Brev',
+    title: 'Brev',
+    subtitle: 'Vanligt brev · 2–4 vardagar',
+    icon: Mail,
+  },
+  {
+    id: 'Prioritet brev',
+    title: 'Prioritet brev',
+    subtitle: 'Prioriterat brev · 1–2 vardagar',
+    icon: Zap,
+  },
+  {
+    id: 'Paket',
+    title: 'Paket',
+    subtitle: 'Spårbart paket · 1–3 vardagar',
+    icon: Package,
+  },
+];
 
 interface SendParcelViewProps {
   onNavigate: (r: PageRoute) => void;
@@ -67,7 +93,8 @@ export const SendParcelView: React.FC<SendParcelViewProps> = ({
   const [recipientEmail, setRecipientEmail] = useState('');
   const [recipientPhone, setRecipientPhone] = useState('');
 
-  // 02. Välj leveranssätt & paketuppgifter
+  // 02. Välj försändelsetyp, leveranssätt & paketuppgifter
+  const [shipmentType, setShipmentType] = useState<ShipmentType>('Paket');
   const [serviceType, setServiceType] = useState<ServiceType>('Standard');
   const [agentId, setAgentId] = useState('');
   const [weightKg, setWeightKg] = useState('2.0');
@@ -118,6 +145,7 @@ export const SendParcelView: React.FC<SendParcelViewProps> = ({
     setSenderEmail(pkg.recipientEmail || profile?.email || firebaseUser?.email || '');
     setSenderPhone(pkg.recipientPhone || '');
 
+    setShipmentType(pkg.shipmentType || 'Paket');
     setServiceType(pkg.serviceType || 'Standard');
     setWeightKg(typeof pkg.weightKg === 'number' ? String(pkg.weightKg) : '2.0');
     setDimensions(pkg.dimensions || '35 × 25 × 15 cm');
@@ -188,6 +216,7 @@ export const SendParcelView: React.FC<SendParcelViewProps> = ({
         weightKg: Number(weightKg) || 1,
         dimensions: dimensions.trim(),
         serviceType,
+        shipmentType,
         agentId: serviceType === 'Ombudspaket' && agentId ? agentId : undefined,
         description: description.trim(),
       });
@@ -297,7 +326,7 @@ export const SendParcelView: React.FC<SendParcelViewProps> = ({
               {created.trackingNumber}
             </div>
             <div className="text-xs text-slate-500 mt-1">
-              {created.senderCity} → {created.recipientCity} · {created.serviceType}
+              {created.senderCity} → {created.recipientCity} · {created.shipmentType || 'Paket'} · {created.serviceType}
             </div>
           </div>
 
@@ -557,11 +586,49 @@ export const SendParcelView: React.FC<SendParcelViewProps> = ({
             </div>
           </div>
 
-          {/* 02. Välj leveransalternativ */}
+          {/* 02. Välj försändelsetyp & leveransalternativ */}
           <div className="space-y-4">
             <h2 className="text-base font-bold text-[#0B1220] border-b border-slate-100 pb-2">
-              02. Välj leveranssätt
+              02. Välj typ & leveranssätt
             </h2>
+
+            <div className="space-y-2">
+              <div className="text-xs font-medium text-slate-600">Försändelsetyp</div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5" role="radiogroup" aria-label="Välj försändelsetyp">
+                {SHIPMENT_OPTIONS.map((opt) => {
+                  const Icon = opt.icon;
+                  const selected = shipmentType === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => setShipmentType(opt.id)}
+                      className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer flex items-center gap-3 ${
+                        selected
+                          ? 'border-[#0052CC] bg-blue-50/60 ring-2 ring-[#0052CC]/20'
+                          : 'border-slate-200 bg-white hover:border-[#0052CC]/50'
+                      }`}
+                    >
+                      <div
+                        className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                          selected ? 'bg-[#0052CC] text-white' : 'bg-slate-100 text-[#0B1220]'
+                        }`}
+                      >
+                        <Icon className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold text-[#0B1220]">{opt.title}</div>
+                        <div className="text-[11px] text-slate-600">{opt.subtitle}</div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="text-xs font-medium text-slate-600 pt-1">Leveranssätt</div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" role="radiogroup" aria-label="Välj leveranssätt">
               {DELIVERY_OPTIONS.map((opt) => {
                 const Icon = opt.icon;

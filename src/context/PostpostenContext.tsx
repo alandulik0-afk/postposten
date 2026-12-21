@@ -46,7 +46,9 @@ import {
   ParcelRecord,
   PositionSource,
   PublicTrackingRecord,
+  SavedPackageRef,
   ServiceType,
+  ShipmentType,
   TrackingEventRecord,
   UserProfile,
   generateTrackingNumber,
@@ -69,11 +71,14 @@ export interface CreateParcelInput {
   weightKg?: number;
   dimensions?: string;
   serviceType: ServiceType;
+  shipmentType?: ShipmentType;
   description?: string;
   estimatedDelivery?: string;
   approvalStatus?: ApprovalStatus;
   status?: PackageStatus;
   assignedDriverId?: string;
+  customerId?: string;
+  customerEmail?: string;
   agentId?: string;
 }
 
@@ -135,6 +140,7 @@ interface PostpostenContextValue {
   // Data collections
   publicAgents: AgentRecord[];
   customerPackages: ParcelRecord[];
+  savedTrackingSnapshots: PublicTrackingRecord[];
   driverPackages: ParcelRecord[];
   ownerPackages: ParcelRecord[];
   ownerDrivers: DriverRecord[];
@@ -164,6 +170,14 @@ interface PostpostenContextValue {
   updateParcelDetails: (pkg: ParcelRecord, updates: Partial<ParcelRecord>) => Promise<void>;
   approveOrRejectParcel: (pkg: ParcelRecord, decision: 'Godkänd' | 'Avslagen', note?: string) => Promise<void>;
   assignDriverToParcel: (pkg: ParcelRecord, driver: DriverRecord | null) => Promise<void>;
+  assignParcelToCustomer: (pkg: ParcelRecord, customer: UserProfile) => Promise<void>;
+  assignParcelToCustomerByTracking: (
+    trackingNumber: string,
+    customer: UserProfile
+  ) => Promise<{ ok: boolean; error?: string }>;
+  deleteParcel: (pkg: ParcelRecord) => Promise<void>;
+  addSavedPackageByTracking: (trackingNumber: string) => Promise<{ ok: boolean; error?: string }>;
+  removeSavedPackage: (trackingNumber: string) => Promise<void>;
   recordManualPosition: (
     pkg: ParcelRecord,
     lat: number,
@@ -226,6 +240,7 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   // Firestore synced state
   const [publicAgents, setPublicAgents] = useState<AgentRecord[]>([]);
   const [customerPackages, setCustomerPackages] = useState<ParcelRecord[]>([]);
+  const [savedTrackingSnapshots, setSavedTrackingSnapshots] = useState<PublicTrackingRecord[]>([]);
   const [driverPackages, setDriverPackages] = useState<ParcelRecord[]>([]);
   const [ownerPackages, setOwnerPackages] = useState<ParcelRecord[]>([]);
   const [ownerDrivers, setOwnerDrivers] = useState<DriverRecord[]>([]);
@@ -480,6 +495,7 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         setOwnerPinToken(null);
         setOwnerPinExpiresAt(null);
         setCustomerPackages([]);
+        setSavedTrackingSnapshots([]);
         setDriverPackages([]);
         setMyApplications([]);
       }
@@ -511,6 +527,7 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const reloadCustomerData = useCallback(async () => {
     if (!firebaseUser || !accountSessionToken) {
       setCustomerPackages([]);
+      setSavedTrackingSnapshots([]);
       return;
     }
     setLoadingData(true);
@@ -525,6 +542,33 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         .map((d) => d.data() as ParcelRecord)
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       setCustomerPackages(rows);
+
+      // Load saved tracking references added manually by the customer
+      try {
+        const savedSnap = await getDocs(
+          query(collection(db, 'users', firebaseUser.uid, 'savedPackages'), limit(50))
+        );
+        const refs = savedSnap.docs.map((d) => d.data() as SavedPackageRef);
+        const ownNumbers = new Set(rows.map((p) => p.trackingNumber.toUpperCase()));
+        const uniqueRefs = refs.filter((r) => r.trackingNumber && !ownNumbers.has(r.trackingNumber.toUpperCase()));
+        const snapshots = await Promise.all(
+          uniqueRefs.map(async (r) => {
+            try {
+              const pubSnap = await getDoc(doc(db, 'publicTracking', r.trackingNumber));
+              return pubSnap.exists() ? (pubSnap.data() as PublicTrackingRecord) : null;
+            } catch {
+              return null;
+            }
+          })
+        );
+        setSavedTrackingSnapshots(
+          snapshots
+            .filter((s): s is PublicTrackingRecord => s !== null)
+            .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        );
+      } catch {
+        setSavedTrackingSnapshots([]);
+      }
 
       const appQ = query(
         collection(db, 'agentApplications'),
@@ -989,6 +1033,7 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             status: pkg.status,
             approvalStatus: pkg.approvalStatus,
             ...(pkg.serviceType ? { serviceType: pkg.serviceType } : {}),
+            ...(pkg.shipmentType ? { shipmentType: pkg.shipmentType } : {}),
             originCity: pkg.senderCity,
             destinationCity: pkg.recipientCity,
             lastLocationLabel: pkg.lastLocationLabel,
@@ -1022,11 +1067,18 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         ? ownerDrivers.find((d) => d.id === input.assignedDriverId)
         : undefined;
 
+      const ownerAssignedUid = asOwner && isGoogleAdmin && input.customerId ? input.customerId : firebaseUser.uid;
+      const ownerAssignedEmail =
+        asOwner && isGoogleAdmin && input.customerEmail
+          ? input.customerEmail
+          : firebaseUser.email || undefined;
+      const shipmentType: ShipmentType = input.shipmentType || 'Paket';
+
       const parcel: ParcelRecord = {
         id,
         trackingNumber,
-        customerId: firebaseUser.uid,
-        ...(firebaseUser.email ? { customerEmail: firebaseUser.email } : {}),
+        customerId: ownerAssignedUid,
+        ...(ownerAssignedEmail ? { customerEmail: ownerAssignedEmail } : {}),
         ...(chosenDriver
           ? {
               assignedDriverId: chosenDriver.userId || chosenDriver.id,
@@ -1056,6 +1108,7 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           : {}),
         ...(input.dimensions ? { dimensions: input.dimensions.trim() } : {}),
         serviceType: input.serviceType,
+        shipmentType,
         ...(input.description ? { description: input.description.trim() } : {}),
         status: asOwner && input.status ? input.status : 'Registrerat',
         approvalStatus: asOwner && input.approvalStatus ? input.approvalStatus : 'Väntar',
@@ -1098,6 +1151,7 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           status: parcel.status,
           approvalStatus: parcel.approvalStatus,
           serviceType: parcel.serviceType,
+          shipmentType: parcel.shipmentType,
           originCity: parcel.senderCity,
           destinationCity: parcel.recipientCity,
           lastLocationLabel: parcel.lastLocationLabel,
@@ -1540,6 +1594,164 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     [firebaseUser, isGoogleAdmin, reloadOwnerData, showToast, writeAudit]
   );
 
+  const assignParcelToCustomer = useCallback(
+    async (pkg: ParcelRecord, customer: UserProfile) => {
+      if (!firebaseUser || !isGoogleAdmin) return;
+      const nowIso = new Date().toISOString();
+      try {
+        await updateDoc(doc(db, 'packages', pkg.id), {
+          customerId: customer.uid,
+          customerEmail: customer.email,
+          updatedAt: nowIso,
+        });
+        await updateDoc(doc(db, 'publicTracking', pkg.trackingNumber), {
+          customerId: customer.uid,
+          updatedAt: nowIso,
+        });
+        await writeAudit(
+          'Paket kopplat till kundkonto',
+          'package',
+          pkg.trackingNumber,
+          `Kopplat till ${customer.name} (${customer.email})`
+        );
+        await Promise.all([reloadOwnerData(), reloadCustomerData()]);
+        showToast(`Paket ${pkg.trackingNumber} kopplades till ${customer.email}.`);
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, `packages/${pkg.id}`);
+      }
+    },
+    [firebaseUser, isGoogleAdmin, reloadCustomerData, reloadOwnerData, showToast, writeAudit]
+  );
+
+  const assignParcelToCustomerByTracking = useCallback(
+    async (
+      rawTracking: string,
+      customer: UserProfile
+    ): Promise<{ ok: boolean; error?: string }> => {
+      if (!firebaseUser || !isGoogleAdmin) {
+        return { ok: false, error: 'Endast ägaren kan koppla paket till kundkonton.' };
+      }
+      const tracking = rawTracking.trim().replace(/\s+/g, '').toUpperCase();
+      if (!/^[A-Z0-9_-]{6,40}$/.test(tracking)) {
+        return {
+          ok: false,
+          error: 'Ange ett giltigt spårningsnummer (t.ex. PP-SE-2026-12345).',
+        };
+      }
+      const pkg = ownerPackages.find((p) => p.trackingNumber.toUpperCase() === tracking);
+      if (!pkg) {
+        return { ok: false, error: `Inget paket hittades med spårningsnummer ${tracking}.` };
+      }
+      if (pkg.customerId === customer.uid) {
+        return {
+          ok: false,
+          error: `Paket ${pkg.trackingNumber} finns redan på ${customer.email}.`,
+        };
+      }
+      const nowIso = new Date().toISOString();
+      try {
+        await updateDoc(doc(db, 'packages', pkg.id), {
+          customerId: customer.uid,
+          customerEmail: customer.email,
+          updatedAt: nowIso,
+        });
+        try {
+          await updateDoc(doc(db, 'publicTracking', pkg.trackingNumber), {
+            customerId: customer.uid,
+            updatedAt: nowIso,
+          });
+        } catch {
+          // Non-fatal if snapshot missing
+        }
+        await writeAudit(
+          'Paket kopplat till kundkonto',
+          'package',
+          pkg.trackingNumber,
+          `Kopplat via spårningsnummer till ${customer.name} (${customer.email})`
+        );
+        await Promise.all([reloadOwnerData(), reloadCustomerData()]);
+        showToast(`Paket ${pkg.trackingNumber} lades till i ${customer.email}.`);
+        return { ok: true };
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, `packages/${pkg.id}`);
+        return { ok: false, error: 'Kunde inte koppla paketet just nu.' };
+      }
+    },
+    [firebaseUser, isGoogleAdmin, ownerPackages, reloadCustomerData, reloadOwnerData, showToast, writeAudit]
+  );
+
+  const deleteParcel = useCallback(
+    async (pkg: ParcelRecord) => {
+      if (!firebaseUser || !isGoogleAdmin) return;
+      try {
+        await deleteDoc(doc(db, 'packages', pkg.id));
+        try {
+          await deleteDoc(doc(db, 'publicTracking', pkg.trackingNumber));
+        } catch {
+          // Non-fatal if snapshot already missing
+        }
+        await writeAudit(
+          'Paket borttaget',
+          'package',
+          pkg.trackingNumber,
+          `${pkg.senderCity} → ${pkg.recipientCity} togs bort av ägaren.`
+        );
+        await Promise.all([reloadOwnerData(), reloadCustomerData(), reloadDriverData()]);
+        showToast(`Paket ${pkg.trackingNumber} har tagits bort.`);
+      } catch (error) {
+        handleFirestoreError(error, OperationType.DELETE, `packages/${pkg.id}`);
+      }
+    },
+    [firebaseUser, isGoogleAdmin, reloadCustomerData, reloadDriverData, reloadOwnerData, showToast, writeAudit]
+  );
+
+  const addSavedPackageByTracking = useCallback(
+    async (rawTracking: string): Promise<{ ok: boolean; error?: string }> => {
+      if (!firebaseUser) return { ok: false, error: 'Logga in först.' };
+      const tracking = rawTracking.trim().replace(/\s+/g, '').toUpperCase();
+      if (!/^[A-Z0-9_-]{6,40}$/.test(tracking)) {
+        return { ok: false, error: 'Ange ett giltigt spårningsnummer (t.ex. PP-SE-2026-12345).' };
+      }
+      if (customerPackages.some((p) => p.trackingNumber.toUpperCase() === tracking)) {
+        return { ok: false, error: 'Det här paketet finns redan i ditt konto.' };
+      }
+      if (savedTrackingSnapshots.some((p) => p.trackingNumber.toUpperCase() === tracking)) {
+        return { ok: false, error: 'Du följer redan det här paketet.' };
+      }
+      try {
+        const pubSnap = await getDoc(doc(db, 'publicTracking', tracking));
+        if (!pubSnap.exists()) {
+          return { ok: false, error: 'Inget paket hittades med det spårningsnumret.' };
+        }
+        const nowIso = new Date().toISOString();
+        await setDoc(doc(db, 'users', firebaseUser.uid, 'savedPackages', tracking), {
+          trackingNumber: tracking,
+          addedAt: nowIso,
+        });
+        await reloadCustomerData();
+        showToast(`Paket ${tracking} har lagts till i Mina paket.`);
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'Kunde inte lägga till paketet just nu. Försök igen.' };
+      }
+    },
+    [customerPackages, firebaseUser, reloadCustomerData, savedTrackingSnapshots, showToast]
+  );
+
+  const removeSavedPackage = useCallback(
+    async (trackingNumber: string) => {
+      if (!firebaseUser) return;
+      try {
+        await deleteDoc(doc(db, 'users', firebaseUser.uid, 'savedPackages', trackingNumber));
+        setSavedTrackingSnapshots((prev) => prev.filter((p) => p.trackingNumber !== trackingNumber));
+        showToast(`Paket ${trackingNumber} togs bort från din lista.`);
+      } catch {
+        showToast('Kunde inte ta bort paketet från listan.', 'error');
+      }
+    },
+    [firebaseUser, showToast]
+  );
+
   const toggleDriverActive = useCallback(
     async (driverId: string, active: boolean) => {
       if (!firebaseUser || !isGoogleAdmin) return;
@@ -1591,6 +1803,7 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         lockOwnerPanel,
         publicAgents,
         customerPackages,
+        savedTrackingSnapshots,
         driverPackages,
         ownerPackages,
         ownerDrivers,
@@ -1609,6 +1822,11 @@ export const PostpostenProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         updateParcelDetails,
         approveOrRejectParcel,
         assignDriverToParcel,
+        assignParcelToCustomer,
+        assignParcelToCustomerByTracking,
+        deleteParcel,
+        addSavedPackageByTracking,
+        removeSavedPackage,
         recordManualPosition,
         lookupPublicTracking,
         fetchPackageEvents,

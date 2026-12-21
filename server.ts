@@ -945,7 +945,21 @@ app.post('/api/parcels/notify-recipient', requireGoogleUser, async (req: AuthedR
 
   // Provider 1: Brevo HTTPS REST API (works on Render Free Tier port 443, sends to ANY Gmail/Outlook with single verified sender!)
   if (provider === 'brevo') {
-    const brevoKey = process.env.BREVO_API_KEY!.trim();
+    const brevoKey = process.env.BREVO_API_KEY!.trim().replace(/^["']|["']$/g, '');
+    if (brevoKey.startsWith('xsmtpsib-')) {
+      res.json({
+        ok: true,
+        sent: false,
+        configured: true,
+        provider: 'brevo',
+        trackingUrl,
+        subject,
+        mailtoUrl,
+        message:
+          'Du råkade lägga in en Brevo SMTP-nyckel (xsmtpsib-...). Skapa en API-nyckel som börjar med xkeysib- under fliken API Keys i Brevo och klistra in den i BREVO_API_KEY.',
+      });
+      return;
+    }
     const sender = extractEmailParts(process.env.EMAIL_FROM || process.env.SMTP_USER, 'POSTPOSTEN');
     if (!sender) {
       res.json({
@@ -986,10 +1000,16 @@ app.post('/api/parcels/notify-recipient', requireGoogleUser, async (req: AuthedR
         } catch {
           brevoMsg = errBody.slice(0, 160);
         }
+        const lowerBrevo = brevoMsg.toLowerCase();
         let friendlyMessage = `Brevo nekade utskicket (${brevoResp.status}). Kontrollera BREVO_API_KEY och att EMAIL_FROM är verifierad i Brevo.`;
-        if (brevoResp.status === 401) {
-          friendlyMessage = 'BREVO_API_KEY verkar vara ogiltig. Kontrollera nyckeln under SMTP & API i Brevo.';
-        } else if (brevoMsg.toLowerCase().includes('sender')) {
+        if (lowerBrevo.includes('ip')) {
+          friendlyMessage =
+            'Brevo blockerade serverns IP-adress. Öppna Brevo → Settings → Security → Authorised IPs och slå av IP-blockeringen (eller lägg till IP-adressen).';
+        } else if (brevoResp.status === 401) {
+          friendlyMessage = brevoMsg
+            ? `BREVO_API_KEY nekades (${brevoMsg}). Kontrollera att nyckeln börjar med xkeysib- under fliken API Keys i Brevo.`
+            : 'BREVO_API_KEY verkar vara ogiltig. Kontrollera att nyckeln börjar med xkeysib- under fliken API Keys i Brevo.';
+        } else if (lowerBrevo.includes('sender')) {
           friendlyMessage = 'Avsändaradressen i EMAIL_FROM är inte verifierad i Brevo. Verifiera den under Settings → Senders i Brevo.';
         } else if (brevoMsg) {
           friendlyMessage = `Brevo nekade utskicket (${brevoResp.status}): ${brevoMsg}`;

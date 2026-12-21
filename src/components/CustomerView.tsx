@@ -10,6 +10,8 @@ import {
   Package,
   Printer,
   RotateCcw,
+  Plus,
+  Trash2,
 } from 'lucide-react';
 import { usePostposten } from '../context/PostpostenContext';
 import { ShippingLabelModal, isReturnParcel } from './ShippingLabelModal';
@@ -44,6 +46,9 @@ export const CustomerView: React.FC<CustomerViewProps> = ({
     changeAccountCode,
     lockAccount,
     customerPackages,
+    savedTrackingSnapshots,
+    addSavedPackageByTracking,
+    removeSavedPackage,
     myApplications,
     logoutAll,
     fetchPackageEvents,
@@ -59,6 +64,9 @@ export const CustomerView: React.FC<CustomerViewProps> = ({
   const [codeError, setCodeError] = useState<string | null>(null);
   const [codeSaving, setCodeSaving] = useState(false);
   const [labelParcel, setLabelParcel] = useState<ParcelRecord | null>(null);
+  const [addTrackingInput, setAddTrackingInput] = useState('');
+  const [addTrackingError, setAddTrackingError] = useState<string | null>(null);
+  const [addTrackingBusy, setAddTrackingBusy] = useState(false);
 
   const filtered = useMemo(() => {
     return customerPackages.filter((pkg) => {
@@ -270,6 +278,68 @@ export const CustomerView: React.FC<CustomerViewProps> = ({
         </form>
       )}
 
+      {/* Add existing package by tracking number */}
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setAddTrackingError(null);
+          if (!addTrackingInput.trim()) {
+            setAddTrackingError('Skriv in ett spårningsnummer först.');
+            return;
+          }
+          setAddTrackingBusy(true);
+          try {
+            const res = await addSavedPackageByTracking(addTrackingInput);
+            if (!res.ok) {
+              setAddTrackingError(res.error || 'Kunde inte lägga till paketet.');
+            } else {
+              setAddTrackingInput('');
+            }
+          } finally {
+            setAddTrackingBusy(false);
+          }
+        }}
+        className="bg-white border border-slate-200 rounded-2xl p-4 md:p-5 space-y-3"
+      >
+        <div>
+          <label
+            htmlFor="add-tracking-input"
+            className="block text-sm font-bold text-[#0B1220]"
+          >
+            Lägg till paket med spårningsnummer
+          </label>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Skriv in spårningsnumret för ett befintligt paket (t.ex. PP-SE-2026-12345) för att lägga till det i ditt kundkonto.
+          </p>
+        </div>
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+          <div className="flex-1 min-w-0">
+            <input
+              id="add-tracking-input"
+              required
+              value={addTrackingInput}
+              onChange={(e) => {
+                setAddTrackingInput(e.target.value);
+                if (addTrackingError) setAddTrackingError(null);
+              }}
+              placeholder="Skriv in spårningsnummer, t.ex. PP-SE-2026-12345"
+              className="w-full h-10 px-3.5 rounded-lg border border-slate-300 text-sm font-mono uppercase placeholder:normal-case placeholder:font-sans focus:outline-none focus:ring-2 focus:ring-[#0052CC]/30 focus:border-[#0052CC]"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={addTrackingBusy}
+            className="h-10 px-4 rounded-lg bg-[#0B1220] text-white text-xs font-semibold hover:bg-[#0052CC] disabled:opacity-60 inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            {addTrackingBusy ? 'Lägger till...' : 'Lägg till paket'}
+          </button>
+        </div>
+        {addTrackingError && (
+          <p className="text-xs text-[#DC2626]">{addTrackingError}</p>
+        )}
+      </form>
+
       {/* Segmented filter tabs */}
       <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-xl w-fit overflow-x-auto max-w-full">
         {(
@@ -325,6 +395,11 @@ export const CustomerView: React.FC<CustomerViewProps> = ({
                       {isReturnParcel(pkg) && (
                         <span className="px-1.5 py-0.5 rounded bg-[#0B1220] text-white text-[10px] font-bold uppercase tracking-wide">
                           Retur
+                        </span>
+                      )}
+                      {pkg.shipmentType && (
+                        <span className="text-xs font-semibold text-[#0052CC]">
+                          {pkg.shipmentType}
                         </span>
                       )}
                       <span aria-hidden="true" className="text-slate-300">·</span>
@@ -407,6 +482,71 @@ export const CustomerView: React.FC<CustomerViewProps> = ({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Saved / followed packages added manually by tracking number */}
+      {savedTrackingSnapshots.length > 0 && (
+        <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+          <div className="px-5 md:px-6 py-4 border-b border-slate-100">
+            <h2 className="text-base font-bold text-[#0B1220]">
+              Tillagda paket ({savedTrackingSnapshots.length})
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Paket du lagt till via spårningsnummer. Privata gatuadresser visas inte här.
+            </p>
+          </div>
+          <div className="divide-y divide-slate-200">
+            {savedTrackingSnapshots.map((snap) => (
+              <div key={snap.trackingNumber} className="p-5 md:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                    <span className="font-mono text-sm font-semibold text-[#0B1220] tabular-nums">
+                      {snap.trackingNumber}
+                    </span>
+                    {snap.shipmentType && (
+                      <span className="text-xs font-semibold text-[#0052CC]">{snap.shipmentType}</span>
+                    )}
+                    <span aria-hidden="true" className="text-slate-300">·</span>
+                    <span className={`text-sm font-bold ${statusColorClass(snap.status)}`}>
+                      {snap.status}
+                    </span>
+                  </div>
+                  <div className="text-sm text-slate-700">
+                    {snap.originCity} → {snap.destinationCity}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+                    <span className="inline-flex items-center gap-1">
+                      <MapPin className="w-3.5 h-3.5" />
+                      {snap.lastLocationLabel}
+                    </span>
+                    <span className="inline-flex items-center gap-1 tabular-nums">
+                      <Clock className="w-3.5 h-3.5" />
+                      {formatDateSv(snap.updatedAt)}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onTrackSubmit(snap.trackingNumber)}
+                    className="h-9 px-3.5 rounded-lg bg-[#0B1220] text-white text-xs font-semibold hover:bg-[#0052CC] inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    Spåra
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => removeSavedPackage(snap.trackingNumber)}
+                    aria-label={`Ta bort ${snap.trackingNumber} från listan`}
+                    className="h-9 w-9 rounded-lg border border-slate-300 text-slate-600 hover:border-[#DC2626] hover:text-[#DC2626] inline-flex items-center justify-center cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

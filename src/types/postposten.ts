@@ -27,6 +27,15 @@ export type PositionSource = 'GPS' | 'Manuell registrering' | 'Senast kända pos
 
 export type ServiceType = 'Standard' | 'Express' | 'Ombudspaket' | 'Hemleverans';
 
+export type ShipmentType = 'Brev' | 'Prioritet brev' | 'Paket';
+
+export const SHIPMENT_TYPES: ShipmentType[] = ['Brev', 'Prioritet brev', 'Paket'];
+
+export interface SavedPackageRef {
+  trackingNumber: string;
+  addedAt: string;
+}
+
 export interface UserProfile {
   uid: string;
   name: string;
@@ -81,6 +90,7 @@ export interface ParcelRecord {
   weightKg?: number;
   dimensions?: string;
   serviceType?: ServiceType;
+  shipmentType?: ShipmentType;
   description?: string;
   status: PackageStatus;
   approvalStatus: ApprovalStatus;
@@ -135,6 +145,7 @@ export interface PublicTrackingRecord {
   status: PackageStatus;
   approvalStatus?: ApprovalStatus;
   serviceType?: ServiceType;
+  shipmentType?: ShipmentType;
   originCity: string;
   destinationCity: string;
   lastLocationLabel: string;

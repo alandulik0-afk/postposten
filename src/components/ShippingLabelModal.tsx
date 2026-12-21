@@ -143,10 +143,10 @@ export const ShippingLabelModal: React.FC<ShippingLabelModalProps> = ({ parcel, 
                   }`}
                 >
                   {isReturn && <RotateCcw className="w-3 h-3" />}
-                  {isReturn ? 'RETUR' : 'PAKET'}
+                  {isReturn ? 'RETUR' : (parcel.shipmentType || 'PAKET').toUpperCase()}
                 </span>
                 <span className="text-[11px] font-bold uppercase tracking-wide">
-                  {parcel.serviceType || 'Standard'}
+                  {isReturn ? `${parcel.shipmentType || 'Paket'} · ` : ''}{parcel.serviceType || 'Standard'}
                 </span>
               </div>
             </div>

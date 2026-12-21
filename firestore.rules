@@ -82,7 +82,7 @@ service cloud.firestore {
           'pickupLat', 'pickupLng',
           'recipientName', 'recipientEmail', 'recipientPhone', 'recipientAddress', 'recipientPostalCode', 'recipientCity',
           'deliveryLat', 'deliveryLng',
-          'weightKg', 'dimensions', 'serviceType', 'description',
+          'weightKg', 'dimensions', 'serviceType', 'shipmentType', 'description',
           'status', 'approvalStatus', 'estimatedDelivery',
           'lastLocationLabel', 'lastLat', 'lastLng', 'lastPositionSource',
           'driverComment', 'createdAt', 'updatedAt'
@@ -114,6 +114,7 @@ service cloud.firestore {
         && (!('weightKg' in data) || (data.weightKg is number && data.weightKg >= 0 && data.weightKg <= 1000))
         && (!('dimensions' in data) || (data.dimensions is string && data.dimensions.size() <= 60))
         && (!('serviceType' in data) || (data.serviceType in ['Standard', 'Express', 'Ombudspaket', 'Hemleverans']))
+        && (!('shipmentType' in data) || (data.shipmentType in ['Brev', 'Prioritet brev', 'Paket']))
         && (!('description' in data) || (data.description is string && data.description.size() <= 400))
         && data.status in ['Registrerat', 'Godkänt', 'Hämtat', 'På väg', 'Ankommit terminal', 'Ute för leverans', 'Levererat', 'Leveransproblem']
         && data.approvalStatus in ['Väntar', 'Godkänd', 'Avslagen']
@@ -158,7 +159,7 @@ service cloud.firestore {
 
     function isValidPublicTracking(data) {
       return data.keys().hasAll(['trackingNumber', 'packageId', 'customerId', 'status', 'originCity', 'destinationCity', 'lastLocationLabel', 'lastPositionSource', 'updatedAt'])
-        && data.keys().hasOnly(['trackingNumber', 'packageId', 'customerId', 'assignedDriverEmail', 'status', 'approvalStatus', 'serviceType', 'originCity', 'destinationCity', 'lastLocationLabel', 'lastPositionSource', 'estimatedDelivery', 'weightKg', 'timeline', 'updatedAt'])
+        && data.keys().hasOnly(['trackingNumber', 'packageId', 'customerId', 'assignedDriverEmail', 'status', 'approvalStatus', 'serviceType', 'shipmentType', 'originCity', 'destinationCity', 'lastLocationLabel', 'lastPositionSource', 'estimatedDelivery', 'weightKg', 'timeline', 'updatedAt'])
         && data.trackingNumber is string && data.trackingNumber.size() >= 6 && data.trackingNumber.size() <= 40
         && data.packageId is string && data.packageId.size() <= 128
         && data.customerId is string && data.customerId.size() <= 128
@@ -166,6 +167,7 @@ service cloud.firestore {
         && data.status is string && data.status.size() <= 60
         && (!('approvalStatus' in data) || (data.approvalStatus is string && data.approvalStatus.size() <= 40))
         && (!('serviceType' in data) || (data.serviceType is string && data.serviceType.size() <= 40))
+        && (!('shipmentType' in data) || (data.shipmentType in ['Brev', 'Prioritet brev', 'Paket']))
         && data.originCity is string && data.originCity.size() <= 100
         && data.destinationCity is string && data.destinationCity.size() <= 100
         && data.lastLocationLabel is string && data.lastLocationLabel.size() <= 160
@@ -256,6 +258,18 @@ service cloud.firestore {
         )
       );
       allow delete: if isValidId(userId) && isAdmin();
+
+      // Saved tracking numbers added by a regular customer (zero PII reference to publicTracking)
+      match /savedPackages/{trackingNumber} {
+        allow get, list: if isValidId(userId) && (isOwnerUid(userId) || isAdmin());
+        allow create, update: if isValidId(userId) && isValidId(trackingNumber) && isVerified() && isOwnerUid(userId)
+          && incoming().keys().hasAll(['trackingNumber', 'addedAt'])
+          && incoming().keys().hasOnly(['trackingNumber', 'addedAt'])
+          && incoming().trackingNumber == trackingNumber
+          && incoming().trackingNumber.size() >= 6 && incoming().trackingNumber.size() <= 40
+          && incoming().addedAt is string && incoming().addedAt.size() <= 40;
+        allow delete: if isValidId(userId) && isValidId(trackingNumber) && isOwnerUid(userId);
+      }
     }
 
     // Admins registry
