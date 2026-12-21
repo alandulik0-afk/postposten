@@ -36,6 +36,121 @@ export interface SavedPackageRef {
   addedAt: string;
 }
 
+export type SiteThemeId =
+  | 'default'
+  | 'christmas'
+  | 'winter'
+  | 'newyear'
+  | 'easter'
+  | 'midsummer'
+  | 'halloween';
+
+export interface SiteThemeSettings {
+  themeId: SiteThemeId;
+  showEffects: boolean;
+  showBanner: boolean;
+  bannerText?: string;
+  updatedAt: string;
+  updatedByUid: string;
+}
+
+export interface SiteThemeOption {
+  id: SiteThemeId;
+  label: string;
+  description: string;
+  defaultBanner: string;
+  primaryColor: string;
+  accentColor: string;
+  bgTint: string;
+  hasEffects: boolean;
+  effectLabel?: string;
+}
+
+export const SITE_THEME_OPTIONS: SiteThemeOption[] = [
+  {
+    id: 'default',
+    label: 'Standard',
+    description: 'POSTPOSTENs ordinarie blå och röda design.',
+    defaultBanner: '',
+    primaryColor: '#0052CC',
+    accentColor: '#DC2626',
+    bgTint: '#F8FAFC',
+    hasEffects: false,
+  },
+  {
+    id: 'christmas',
+    label: 'Jultema',
+    description: 'Grangrönt, julrött, snöfall och varm julhälsning.',
+    defaultBanner: 'God Jul önskar POSTPOSTEN! Skicka dina julklappar i god tid.',
+    primaryColor: '#166534',
+    accentColor: '#B91C1C',
+    bgTint: '#FBF8F3',
+    hasEffects: true,
+    effectLabel: 'Snöfall',
+  },
+  {
+    id: 'winter',
+    label: 'Vinter',
+    description: 'Svalt isblått vintertema med lätt snöfall.',
+    defaultBanner: 'Vinterhälsningar från POSTPOSTEN — vi levererar genom snö och kyla.',
+    primaryColor: '#0369A1',
+    accentColor: '#0EA5E9',
+    bgTint: '#F0F7FC',
+    hasEffects: true,
+    effectLabel: 'Snöfall',
+  },
+  {
+    id: 'newyear',
+    label: 'Nyår',
+    description: 'Midnattsblått och champagneguld med glitter.',
+    defaultBanner: 'Gott Nytt År önskar POSTPOSTEN!',
+    primaryColor: '#1E293B',
+    accentColor: '#B45309',
+    bgTint: '#FAF8F2',
+    hasEffects: true,
+    effectLabel: 'Guldglitter',
+  },
+  {
+    id: 'easter',
+    label: 'Påsk',
+    description: 'Vårgrönt och varmgult påsktema.',
+    defaultBanner: 'Glad Påsk önskar POSTPOSTEN!',
+    primaryColor: '#15803D',
+    accentColor: '#CA8A04',
+    bgTint: '#FCFBF2',
+    hasEffects: false,
+  },
+  {
+    id: 'midsummer',
+    label: 'Midsommar',
+    description: 'Svenskt blått och solgult för midsommarfirandet.',
+    defaultBanner: 'Glad Midsommar önskar POSTPOSTEN!',
+    primaryColor: '#004B93',
+    accentColor: '#C89B00',
+    bgTint: '#F5F9FF',
+    hasEffects: false,
+  },
+  {
+    id: 'halloween',
+    label: 'Halloween',
+    description: 'Mörk kolgrå med pumpaorange höstkänsla.',
+    defaultBanner: 'Bus eller paket? Glad Halloween önskar POSTPOSTEN!',
+    primaryColor: '#C2410C',
+    accentColor: '#18181B',
+    bgTint: '#FAF6F2',
+    hasEffects: false,
+  },
+];
+
+export const DEFAULT_SITE_THEME: SiteThemeSettings = {
+  themeId: 'default',
+  showEffects: true,
+  showBanner: true,
+  bannerText: '',
+  updatedAt: '',
+  updatedByUid: '',
+};
+
 export interface UserProfile {
   uid: string;
   name: string;
@@ -274,6 +389,33 @@ export function generateTrackingNumber(): string {
   const year = new Date().getFullYear();
   const num = Math.floor(10000 + Math.random() * 89999);
   return `PP-SE-${year}-${num}`;
+}
+
+export function normalizeTrackingNumber(raw: string): string {
+  let value = (raw || '').trim();
+  if (!value) return '';
+  // If user pasted a full tracking link (e.g. https://postposten.onrender.com/?spara=PP-SE-2026-12345)
+  try {
+    if (/^https?:\/\//i.test(value) || value.includes('spara=')) {
+      const url = new URL(value.startsWith('http') ? value : `https://example.com/${value.replace(/^\/+/, '')}`);
+      const fromParam = url.searchParams.get('spara');
+      if (fromParam) value = fromParam;
+    }
+  } catch {
+    const match = value.match(/[?&]spara=([^&#\s]+)/i);
+    if (match?.[1]) {
+      try {
+        value = decodeURIComponent(match[1]);
+      } catch {
+        value = match[1];
+      }
+    }
+  }
+  return value
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
+    .replace(/\s+/g, '')
+    .toUpperCase();
 }
 
 export function makeId(prefix: string): string {

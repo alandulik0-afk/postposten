@@ -425,6 +425,25 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    function isValidSiteTheme(data) {
+      return data.keys().hasAll(['themeId', 'showEffects', 'showBanner', 'updatedAt', 'updatedByUid'])
+        && data.keys().hasOnly(['themeId', 'showEffects', 'showBanner', 'bannerText', 'updatedAt', 'updatedByUid'])
+        && data.themeId in ['default', 'christmas', 'winter', 'newyear', 'easter', 'midsummer', 'halloween']
+        && data.showEffects is bool
+        && data.showBanner is bool
+        && (!('bannerText' in data) || (data.bannerText is string && data.bannerText.size() <= 160))
+        && data.updatedAt is string && data.updatedAt.size() <= 40
+        && data.updatedByUid is string && data.updatedByUid.size() <= 128;
+    }
+
+    // Global seasonal site theme (public read so all visitors see active holiday theme, admin-only write)
+    match /siteSettings/{settingId} {
+      allow get: if settingId == 'theme';
+      allow list: if false;
+      allow create, update: if settingId == 'theme' && isAdmin() && isValidSiteTheme(incoming());
+      allow delete: if false;
+    }
+
     // Connection check document (read-only ping)
     match /test/{docId} {
       allow get: if docId == 'connection';

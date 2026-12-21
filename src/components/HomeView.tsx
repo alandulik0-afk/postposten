@@ -9,7 +9,7 @@ import {
   Info,
   Download,
 } from 'lucide-react';
-import { PageRoute } from '../types/postposten';
+import { PageRoute, normalizeTrackingNumber } from '../types/postposten';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { MobileRoleShortcut } from './Navbar';
 
@@ -29,8 +29,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (trackingInput.trim()) {
-      onTrackSubmit(trackingInput.trim().toUpperCase());
+    const cleaned = normalizeTrackingNumber(trackingInput);
+    if (cleaned) {
+      onTrackSubmit(cleaned);
     }
   };
 

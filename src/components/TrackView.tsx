@@ -15,6 +15,7 @@ import {
   PublicTrackingRecord,
   formatDateOnlySv,
   formatDateSv,
+  normalizeTrackingNumber,
   statusColorClass,
 } from '../types/postposten';
 
@@ -33,23 +34,28 @@ const ORDERED_MILESTONES = [
 ];
 
 export const TrackView: React.FC<TrackViewProps> = ({ initialTracking = '' }) => {
-  const { lookupPublicTracking } = usePostposten();
+  const { lookupPublicTrackingWithStatus } = usePostposten();
   const [queryText, setQueryText] = useState(initialTracking);
+  const [lastSearched, setLastSearched] = useState('');
+  const [lookupError, setLookupError] = useState<string | null>(null);
   const [result, setResult] = useState<PublicTrackingRecord | null>(null);
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
 
   const runSearch = useCallback(
     async (code: string) => {
-      const cleaned = code.trim().toUpperCase();
+      const cleaned = normalizeTrackingNumber(code);
       if (!cleaned) return;
       setLoading(true);
       setSearched(true);
-      const found = await lookupPublicTracking(cleaned);
-      setResult(found);
+      setLookupError(null);
+      setLastSearched(cleaned);
+      const { record, error } = await lookupPublicTrackingWithStatus(cleaned);
+      setResult(record);
+      setLookupError(error || null);
       setLoading(false);
     },
-    [lookupPublicTracking]
+    [lookupPublicTrackingWithStatus]
   );
 
   useEffect(() => {
@@ -109,9 +115,18 @@ export const TrackView: React.FC<TrackViewProps> = ({ initialTracking = '' }) =>
       {!loading && searched && !result && (
         <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-2">
           <Package className="w-8 h-8 text-slate-400 mx-auto" />
-          <h2 className="text-base font-bold text-[#0B1220]">Inget paket hittades</h2>
+          <h2 className="text-base font-bold text-[#0B1220]">
+            {lookupError ? 'Kunde inte hämta spårningen' : 'Inget paket hittades'}
+          </h2>
           <p className="text-sm text-slate-600">
-            Kontrollera att spårningsnumret <span className="font-mono">{queryText.toUpperCase()}</span> stämmer.
+            {lookupError ? (
+              lookupError
+            ) : (
+              <>
+                Kontrollera att spårningsnumret <span className="font-mono">{lastSearched || queryText.toUpperCase()}</span> stämmer.
+                Om paketet just skapades kan ägaren klicka på <strong>Synka spårning</strong> i Ägarpanelen.
+              </>
+            )}
           </p>
         </div>
       )}

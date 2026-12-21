@@ -72,6 +72,11 @@
 }
 
 @media print {
+  .pp-theme-effects,
+  .pp-theme-banner {
+    display: none !important;
+  }
+
   body * {
     visibility: hidden !important;
   }
@@ -105,5 +110,123 @@
     margin: 10mm auto !important;
     page-break-inside: avoid !important;
     border: 2px solid #000000 !important;
+  }
+}
+
+/* Seasonal themes controlled from the Owner Panel (/siteSettings/theme) */
+html[data-theme="christmas"] {
+  --pp-blue: #166534;
+  --pp-blue-hover: #14532D;
+  --pp-red: #B91C1C;
+  --pp-bg: #FBF8F3;
+  --pp-banner-bg: linear-gradient(90deg, #991B1B 0%, #166534 100%);
+}
+
+html[data-theme="winter"] {
+  --pp-blue: #0369A1;
+  --pp-blue-hover: #075985;
+  --pp-red: #0284C7;
+  --pp-bg: #F0F7FC;
+  --pp-banner-bg: linear-gradient(90deg, #0C4A6E 0%, #0369A1 100%);
+}
+
+html[data-theme="newyear"] {
+  --pp-blue: #1E293B;
+  --pp-blue-hover: #0F172A;
+  --pp-red: #B45309;
+  --pp-bg: #FAF8F2;
+  --pp-banner-bg: linear-gradient(90deg, #0F172A 0%, #92400E 100%);
+}
+
+html[data-theme="easter"] {
+  --pp-blue: #15803D;
+  --pp-blue-hover: #166534;
+  --pp-red: #CA8A04;
+  --pp-bg: #FCFBF2;
+  --pp-banner-bg: linear-gradient(90deg, #15803D 0%, #A16207 100%);
+}
+
+html[data-theme="midsummer"] {
+  --pp-blue: #004B93;
+  --pp-blue-hover: #003A73;
+  --pp-red: #C89B00;
+  --pp-bg: #F5F9FF;
+  --pp-banner-bg: linear-gradient(90deg, #004B93 0%, #B48A00 100%);
+}
+
+html[data-theme="halloween"] {
+  --pp-blue: #C2410C;
+  --pp-blue-hover: #9A3412;
+  --pp-red: #18181B;
+  --pp-bg: #FAF6F2;
+  --pp-banner-bg: linear-gradient(90deg, #18181B 0%, #C2410C 100%);
+}
+
+html[data-theme]:not([data-theme="default"]) .bg-\[\#0052CC\] {
+  background-color: var(--pp-blue) !important;
+}
+
+html[data-theme]:not([data-theme="default"]) .hover\:bg-\[\#003E99\]:hover,
+html[data-theme]:not([data-theme="default"]) .hover\:bg-\[\#0052CC\]:hover {
+  background-color: var(--pp-blue-hover) !important;
+}
+
+html[data-theme]:not([data-theme="default"]) .text-\[\#0052CC\] {
+  color: var(--pp-blue) !important;
+}
+
+html[data-theme]:not([data-theme="default"]) .border-\[\#0052CC\] {
+  border-color: var(--pp-blue) !important;
+}
+
+html[data-theme]:not([data-theme="default"]) .pp-app-shell {
+  background-color: var(--pp-bg) !important;
+}
+
+html[data-theme]:not([data-theme="default"]) header {
+  border-bottom-color: color-mix(in srgb, var(--pp-blue) 22%, #E2E8F0) !important;
+}
+
+.pp-theme-banner {
+  background: var(--pp-banner-bg, #0052CC);
+}
+
+.pp-snowflake {
+  position: absolute;
+  top: -16px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.98) 0%, rgba(219, 234, 254, 0.72) 70%, transparent 100%);
+  box-shadow: 0 0 6px rgba(148, 163, 184, 0.35);
+  animation-name: pp-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.pp-sparkle {
+  position: absolute;
+  top: -16px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, #FEF3C7 0%, #F59E0B 55%, transparent 100%);
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.55);
+  animation-name: pp-fall;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+@keyframes pp-fall {
+  0% {
+    transform: translate3d(0, -10px, 0) scale(0.85);
+  }
+  50% {
+    transform: translate3d(var(--pp-drift, 18px), 52vh, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(calc(var(--pp-drift, 18px) * -0.4), 106vh, 0) scale(0.75);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pp-theme-effects {
+    display: none !important;
   }
 }

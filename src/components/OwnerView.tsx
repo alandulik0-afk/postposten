@@ -17,6 +17,13 @@ import {
   AlertTriangle,
   Printer,
   Trash2,
+  Palette,
+  Gift,
+  Snowflake,
+  Sparkles,
+  Flower2,
+  Sun,
+  Flame,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -36,13 +43,15 @@ import {
   PackageStatus,
   ParcelRecord,
   PositionSource,
+  SITE_THEME_OPTIONS,
   ServiceType,
   ShipmentType,
+  SiteThemeId,
   formatDateSv,
   statusColorClass,
 } from '../types/postposten';
 
-type OwnerTab = 'overview' | 'map' | 'packages' | 'people' | 'agents' | 'logs';
+type OwnerTab = 'overview' | 'map' | 'packages' | 'people' | 'agents' | 'themes' | 'logs';
 
 export const OwnerView: React.FC = () => {
   const {
@@ -72,6 +81,7 @@ export const OwnerView: React.FC = () => {
     assignParcelToCustomer,
     assignParcelToCustomerByTracking,
     deleteParcel,
+    syncAllPublicTracking,
     recordManualPosition,
     updateApplicationStatus,
     addAgentManual,
@@ -79,6 +89,8 @@ export const OwnerView: React.FC = () => {
     deleteAgent,
     addDriver,
     toggleDriverActive,
+    siteTheme,
+    updateSiteTheme,
   } = usePostposten();
 
   // PIN gate state
@@ -128,6 +140,9 @@ export const OwnerView: React.FC = () => {
   const [linkTrackingInput, setLinkTrackingInput] = useState('');
   const [linkTrackingError, setLinkTrackingError] = useState<string | null>(null);
   const [linkTrackingBusy, setLinkTrackingBusy] = useState(false);
+  const [syncingTracking, setSyncingTracking] = useState(false);
+  const [customBannerDraft, setCustomBannerDraft] = useState<string | null>(null);
+  const [savingTheme, setSavingTheme] = useState(false);
 
   // Add driver state
   const [drvName, setDrvName] = useState('');
@@ -428,6 +443,7 @@ export const OwnerView: React.FC = () => {
             { id: 'packages', label: `Paket (${ownerPackages.length})`, icon: Package },
             { id: 'people', label: 'Chaufförer & kunder', icon: Truck },
             { id: 'agents', label: `Ombud (${ownerApplications.filter((a) => a.status === 'Ny ansökan').length} nya)`, icon: Store },
+            { id: 'themes', label: 'Teman', icon: Palette },
             { id: 'logs', label: 'Aktivitetslogg', icon: History },
           ] as { id: OwnerTab; label: string; icon: React.ElementType }[]
         ).map((t) => {
@@ -704,6 +720,22 @@ export const OwnerView: React.FC = () => {
                 <option key={s} value={s}>{s}</option>
               ))}
             </select>
+            <button
+              type="button"
+              disabled={syncingTracking}
+              onClick={async () => {
+                setSyncingTracking(true);
+                try {
+                  await syncAllPublicTracking();
+                } finally {
+                  setSyncingTracking(false);
+                }
+              }}
+              className="h-10 px-3.5 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-[#0B1220] hover:border-[#0052CC] hover:text-[#0052CC] disabled:opacity-60 inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncingTracking ? 'animate-spin' : ''}`} />
+              {syncingTracking ? 'Synkar...' : 'Synka spårning'}
+            </button>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -1298,6 +1330,195 @@ export const OwnerView: React.FC = () => {
               )}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {/* THEMES TAB */}
+      {tab === 'themes' && (
+        <div className="space-y-6">
+          <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+              <div>
+                <h2 className="text-lg font-bold text-[#0B1220]">Säsongs- & högtidsteman</h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Starta Jultema, Vinter, Nyår eller andra teman direkt — ändringen syns omedelbart för alla besökare på mobil och dator.
+                </p>
+              </div>
+              {siteTheme.themeId !== 'default' && (
+                <button
+                  type="button"
+                  disabled={savingTheme}
+                  onClick={async () => {
+                    setSavingTheme(true);
+                    try {
+                      await updateSiteTheme({ themeId: 'default', bannerText: '' });
+                      setCustomBannerDraft(null);
+                    } finally {
+                      setSavingTheme(false);
+                    }
+                  }}
+                  className="h-9 px-3.5 rounded-lg border border-slate-300 text-xs font-semibold text-[#0B1220] hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Återställ till Standard
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {SITE_THEME_OPTIONS.map((opt) => {
+                const active = siteTheme.themeId === opt.id;
+                const IconMap: Record<SiteThemeId, React.ElementType> = {
+                  default: Palette,
+                  christmas: Gift,
+                  winter: Snowflake,
+                  newyear: Sparkles,
+                  easter: Flower2,
+                  midsummer: Sun,
+                  halloween: Flame,
+                };
+                const ThemeIcon = IconMap[opt.id];
+                return (
+                  <div
+                    key={opt.id}
+                    className={`rounded-2xl border p-4 space-y-3 transition-all ${
+                      active
+                        ? 'border-[#0052CC] bg-blue-50/40 ring-2 ring-[#0052CC]/20'
+                        : 'border-slate-200 bg-white'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <div
+                          className="w-10 h-10 rounded-xl text-white flex items-center justify-center shrink-0"
+                          style={{ backgroundColor: opt.primaryColor }}
+                        >
+                          <ThemeIcon className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <div className="font-bold text-sm text-[#0B1220]">{opt.label}</div>
+                          {opt.effectLabel && (
+                            <div className="text-[11px] text-slate-500">Effekt: {opt.effectLabel}</div>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0 pt-1">
+                        <span
+                          className="w-3.5 h-3.5 rounded-full border border-slate-200"
+                          style={{ backgroundColor: opt.primaryColor }}
+                          aria-hidden="true"
+                        />
+                        <span
+                          className="w-3.5 h-3.5 rounded-full border border-slate-200"
+                          style={{ backgroundColor: opt.accentColor }}
+                          aria-hidden="true"
+                        />
+                      </div>
+                    </div>
+                    <p className="text-xs text-slate-600">{opt.description}</p>
+                    <button
+                      type="button"
+                      disabled={savingTheme || active}
+                      onClick={async () => {
+                        setSavingTheme(true);
+                        try {
+                          await updateSiteTheme({ themeId: opt.id, bannerText: '' });
+                          setCustomBannerDraft(null);
+                        } finally {
+                          setSavingTheme(false);
+                        }
+                      }}
+                      className={`w-full h-9 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-emerald-600 text-white cursor-default'
+                          : 'bg-[#0B1220] text-white hover:bg-[#0052CC]'
+                      }`}
+                    >
+                      {active ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          Aktivt just nu
+                        </>
+                      ) : (
+                        `Aktivera ${opt.label}`
+                      )}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="pt-4 border-t border-slate-100 grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-3">
+                <label className="flex items-start gap-2.5 text-sm cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={siteTheme.showEffects}
+                    onChange={(e) => updateSiteTheme({ showEffects: e.target.checked })}
+                    className="mt-0.5 rounded border-slate-300"
+                  />
+                  <span>
+                    <strong className="block text-[#0B1220]">Visa effekter (snöfall / guldglitter)</strong>
+                    <span className="text-xs text-slate-500">
+                      Gäller Jultema, Vinter och Nyår. Döljs automatiskt vid utskrift av fraktsedel.
+                    </span>
+                  </span>
+                </label>
+                <label className="flex items-start gap-2.5 text-sm cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={siteTheme.showBanner}
+                    onChange={(e) => updateSiteTheme({ showBanner: e.target.checked })}
+                    className="mt-0.5 rounded border-slate-300"
+                  />
+                  <span>
+                    <strong className="block text-[#0B1220]">Visa hälsningsrad högst upp</strong>
+                    <span className="text-xs text-slate-500">
+                      Visar en smal färgad rad överst på sidan när ett högtidstema är aktivt.
+                    </span>
+                  </span>
+                </label>
+              </div>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setSavingTheme(true);
+                  try {
+                    await updateSiteTheme({
+                      bannerText: customBannerDraft ?? siteTheme.bannerText ?? '',
+                    });
+                    setCustomBannerDraft(null);
+                  } finally {
+                    setSavingTheme(false);
+                  }
+                }}
+                className="space-y-2"
+              >
+                <label className="block space-y-1">
+                  <span className="text-xs font-semibold text-slate-600">
+                    Egen hälsningstext (valfritt)
+                  </span>
+                  <input
+                    maxLength={160}
+                    value={customBannerDraft ?? siteTheme.bannerText ?? ''}
+                    onChange={(e) => setCustomBannerDraft(e.target.value)}
+                    placeholder={
+                      SITE_THEME_OPTIONS.find((o) => o.id === siteTheme.themeId)?.defaultBanner ||
+                      'Lämna tomt för temats standardtext'
+                    }
+                    className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm"
+                  />
+                </label>
+                <button
+                  type="submit"
+                  disabled={savingTheme}
+                  className="h-9 px-4 rounded-lg bg-[#0052CC] text-white text-xs font-semibold hover:bg-[#003E99] disabled:opacity-60 cursor-pointer"
+                >
+                  Spara hälsning
+                </button>
+              </form>
+            </div>
+          </div>
         </div>
       )}
 

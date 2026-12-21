@@ -13,7 +13,8 @@ import { OwnerView } from './components/OwnerView';
 import { AuthModal } from './components/AuthModal';
 import { AiHelpChat } from './components/AiHelpChat';
 import { BrandLogo } from './components/BrandLogo';
-import { PageRoute, ParcelRecord } from './types/postposten';
+import { ThemeBanner, ThemeEffects } from './components/ThemeEffects';
+import { PageRoute, ParcelRecord, normalizeTrackingNumber } from './types/postposten';
 import { useOnlineStatus } from './hooks/usePWAInstall';
 
 const PostpostenShell: React.FC = () => {
@@ -34,7 +35,7 @@ const PostpostenShell: React.FC = () => {
     const params = new URLSearchParams(window.location.search);
     const track = params.get('spara');
     if (track) {
-      setTrackingQuery(track.toUpperCase());
+      setTrackingQuery(normalizeTrackingNumber(track));
       setRoute('track');
     }
   }, []);
@@ -52,13 +53,15 @@ const PostpostenShell: React.FC = () => {
   };
 
   const handleTrackSubmit = (trackingNumber: string) => {
-    setTrackingQuery(trackingNumber);
+    setTrackingQuery(normalizeTrackingNumber(trackingNumber));
     setRoute('track');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-[#0B1220]">
+    <div className="pp-app-shell min-h-screen flex flex-col bg-[#F8FAFC] text-[#0B1220]">
+      <ThemeEffects />
+      <ThemeBanner />
       <Navbar route={route} onNavigate={navigate} onOpenAuth={() => setAuthOpen(true)} />
 
       <main className="flex-1">
